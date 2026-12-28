@@ -79,6 +79,7 @@ And then there is [Verstappen mode](#verstappen-mode), which cheats and says so.
 There is nothing else to install. If you use both launchers, copy the files into both; each keeps its own settings.
 
 **AmericasLauncher** can also do the first install for you: Mods, Browse Portwatch mods, Formula GTA.
+If it says "This file already exists", you already have the mod. To update, copy the new files over the old ones by hand.
 <!-- Only true once the mod is listed on PortWatch. Try it then, or delete the line above. -->
 
 **To update,** copy the new files over the old ones by hand. Your settings and what the drivers have learned stay.
