@@ -1,0 +1,35 @@
+name: Something is wrong
+description: A crash, odd drivers, or a race where the mod does nothing
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Mod version
+      description: At the top right of the F12 window
+    validations:
+      required: true
+  - type: dropdown
+    id: launcher
+    attributes:
+      label: Launcher
+      options: [VODKA, LMB, Another one (say which below)]
+    validations:
+      required: true
+  - type: input
+    id: race
+    attributes:
+      label: Which race, and which car?
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Also say which other mods you use.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Recording
+      description: >-
+        Press F12, switch on "Record for a problem report", race until it happens and switch it off again. Then drag the zip from
+        race_ai/reports in your mods folder in here. If F12 does not work, use race_ai/probe.log instead.

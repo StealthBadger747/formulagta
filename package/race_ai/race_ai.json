@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "driverSkill": {
+    "enabled": true,
+    "skill": 0.9,
+    "aggression": 0.5
+  },
+  "nativeCatchUp": {
+    "disabled": true
+  }
+}

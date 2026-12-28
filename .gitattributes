@@ -1,0 +1,5 @@
+* text=auto
+# The data and the source stay byte for byte as tested.
+package/race_ai/** -text
+src/core/** -text
+src/probe/** -text

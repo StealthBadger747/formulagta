@@ -1,0 +1,128 @@
+#include "problem_report.hpp"
+
+#include "report_zip.hpp"
+
+#include <windows.h>
+
+#include <system_error>
+#include <vector>
+
+namespace race_ai::report {
+namespace {
+
+namespace fs = std::filesystem;
+
+// What is recorded, and what the mod has anyway that helps to understand it.
+constexpr const char* kRecorded[] = {"track_recording.bin",
+                                     "mode_a_control.log", "track_guide.log"};
+constexpr const char* kBeside[] = {"live_controls.json", "race_ai.json",
+                                   "track_guide.json", "car_grip.json"};
+constexpr char kStartLog[] = "probe.log";
+
+std::string About(const std::string& version, const std::string& stamp) {
+  return "Formula GTA " + version + ", recorded for a problem report (" + stamp +
+         " UTC)\r\n\r\n"
+         "In here:\r\n"
+         "  track_recording.bin   where each car was and how fast\r\n"
+         "  mode_a_control.log    what the drivers did with wheel and pedals\r\n"
+         "  track_guide.log       the path they were following\r\n"
+         "  probe.log             how the mod started\r\n"
+         "  the .json files       your settings for the mod, and the grip it "
+         "measured per car\r\n\r\n"
+         "Not in here: your name, accounts, save, folder names or anything else "
+         "from your PC.\r\n\r\n"
+         "Attach the whole zip to your report and please say:\r\n"
+         "  - which race it was and which car you drove\r\n"
+         "  - what went wrong, and about when (first corner, lap 2, ...)\r\n"
+         "  - which car it happened to, if you know\r\n";
+}
+
+}  // namespace
+
+fs::path RecordingFolder(const fs::path& data) {
+  return data / L"reports" / L"recording";
+}
+
+bool Prepare(const fs::path& data) {
+  std::error_code error;
+  fs::create_directories(RecordingFolder(data), error);
+  return fs::is_directory(RecordingFolder(data), error);
+}
+
+bool KeepUnfinished(const fs::path& data) {
+  const fs::path folder = RecordingFolder(data);
+  std::error_code error;
+  if (!fs::is_directory(folder, error)) return false;
+  bool any = false;
+  for (const char* name : kRecorded) {
+    any = fs::exists(folder / name, error) || any;
+  }
+  if (!any) return false;
+  if (!fs::exists(folder / kStartLog, error)) {
+    fs::rename(data / kStartLog, folder / kStartLog, error);
+  }
+  return true;
+}
+
+Result Pack(const fs::path& data, const std::string& version,
+            const std::string& stamp) {
+  Result result;
+  const fs::path folder = RecordingFolder(data);
+  std::error_code error;
+  std::vector<ZipEntry> entries;
+  entries.push_back({"ABOUT THIS FILE.txt", {}, About(version, stamp)});
+  for (const char* name : kRecorded) {
+    entries.push_back({std::string("race_ai/") + name, folder / name, {}});
+  }
+  // Of an unfinished recording the log of its own session, else the present one.
+  const fs::path own_log = folder / kStartLog;
+  entries.push_back({std::string("race_ai/") + kStartLog,
+                     fs::exists(own_log, error) ? own_log : data / kStartLog,
+                     {}});
+  for (const char* name : kBeside) {
+    entries.push_back({std::string("race_ai/") + name, data / name, {}});
+  }
+  result.name = "formula-gta-report-" + stamp + ".zip";
+  if (!WriteZip(data / L"reports" / result.name, entries, &result.bytes)) {
+    return result;
+  }
+  result.made = true;
+  for (const char* name : kRecorded) fs::remove(folder / name, error);
+  fs::remove(own_log, error);
+  fs::remove(folder, error);  // only when nothing else is in it
+  return result;
+}
+
+Packer::~Packer() {
+  if (thread_.joinable()) thread_.join();
+}
+
+bool Packer::Start(const fs::path& data, const std::string& version,
+                   const std::string& stamp) {
+  if (busy() || thread_.joinable()) return false;
+  busy_.store(true, std::memory_order_release);
+  try {
+    thread_ = std::thread([this, data, version, stamp] {
+      SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+      try {
+        result_ = Pack(data, version, stamp);
+      } catch (...) {
+        result_ = Result{};
+      }
+      busy_.store(false, std::memory_order_release);
+    });
+  } catch (...) {
+    busy_.store(false, std::memory_order_release);
+    return false;
+  }
+  return true;
+}
+
+bool Packer::Finished(Result* result) {
+  if (busy() || !thread_.joinable()) return false;
+  thread_.join();
+  *result = result_;
+  return true;
+}
+
+}  // namespace race_ai::report

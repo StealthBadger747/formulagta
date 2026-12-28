@@ -1,0 +1,1229 @@
+{
+ "version": 1,
+ "source": "vehicles/game_catalog/grip_priors.csv, max_g and implied_braking_decel_mps2",
+ "cars": [
+  {
+   "model": "616D25F4",
+   "grip": 1.4094,
+   "brake": 12.926,
+   "name": "akane"
+  },
+  {
+   "model": "211414ED",
+   "grip": 1.4674,
+   "brake": 14.867,
+   "name": "aleutian"
+  },
+  {
+   "model": "B763F034",
+   "grip": 0.4294,
+   "brake": 11.473,
+   "name": "allander"
+  },
+  {
+   "model": "BF767611",
+   "grip": 2.0785,
+   "brake": 19.244,
+   "name": "alvinov1"
+  },
+  {
+   "model": "A7102573",
+   "grip": 0.3229,
+   "brake": 3.188,
+   "name": "ambulance"
+  },
+  {
+   "model": "FC041E6D",
+   "grip": 0.2711,
+   "brake": 8.424,
+   "name": "ambulance2"
+  },
+  {
+   "model": "EFC40711",
+   "grip": 1.5371,
+   "brake": 15.392,
+   "name": "animus"
+  },
+  {
+   "model": "DCD65192",
+   "grip": 1.6535,
+   "brake": 8.823,
+   "name": "aphid"
+  },
+  {
+   "model": "A869BA29",
+   "grip": 1.2837,
+   "brake": 13.597,
+   "name": "arcturus"
+  },
+  {
+   "model": "06FDECD2",
+   "grip": 1.3347,
+   "brake": 13.748,
+   "name": "asterope2"
+  },
+  {
+   "model": "7F008CCF",
+   "grip": 1.6931,
+   "brake": 16.883,
+   "name": "astron"
+  },
+  {
+   "model": "BED1EB5F",
+   "grip": 1.5403,
+   "brake": 15.338,
+   "name": "baller2"
+  },
+  {
+   "model": "E6B8203D",
+   "grip": 1.5246,
+   "brake": 15.15,
+   "name": "baller8"
+  },
+  {
+   "model": "025AB2FE",
+   "grip": 1.3396,
+   "brake": 12.298,
+   "name": "bandito"
+  },
+  {
+   "model": "9E76DE37",
+   "grip": 1.8366,
+   "brake": 17.157,
+   "handling": 0.832,
+   "handlingAt": 1.998,
+   "name": "banshee"
+  },
+  {
+   "model": "79E6C06B",
+   "grip": 0.203,
+   "brake": 6.44,
+   "name": "benson"
+  },
+  {
+   "model": "616D0EAA",
+   "grip": 1.3884,
+   "brake": 14.803,
+   "name": "bfinjection4"
+  },
+  {
+   "model": "EE9C8D03",
+   "grip": 1.3751,
+   "brake": 15.249,
+   "name": "bison"
+  },
+  {
+   "model": "9079F6FE",
+   "grip": 1.2674,
+   "brake": 13.688,
+   "name": "bison1800"
+  },
+  {
+   "model": "D6096AE5",
+   "grip": 0.3111,
+   "brake": 13.081,
+   "name": "bison3800"
+  },
+  {
+   "model": "C058FD02",
+   "grip": 1.1618,
+   "brake": 12.214,
+   "name": "bison4"
+  },
+  {
+   "model": "FB88898F",
+   "grip": 1.2057,
+   "brake": 12.995,
+   "name": "bison900"
+  },
+  {
+   "model": "D416F987",
+   "grip": 1.2768,
+   "brake": 9.662,
+   "name": "blast"
+  },
+  {
+   "model": "7C9E3BBB",
+   "grip": 1.774,
+   "brake": 15.927,
+   "name": "blazer4"
+  },
+  {
+   "model": "DC208C27",
+   "grip": 1.4331,
+   "brake": 13.351,
+   "name": "blista2"
+  },
+  {
+   "model": "5D442414",
+   "grip": 1.2695,
+   "brake": 12.061,
+   "name": "bobcatxl"
+  },
+  {
+   "model": "FF884488",
+   "grip": 0.337,
+   "brake": 9.763,
+   "name": "bogan"
+  },
+  {
+   "model": "13A6E565",
+   "grip": 0.3383,
+   "brake": 7.656,
+   "name": "boxville"
+  },
+  {
+   "model": "0E463889",
+   "grip": 0.2302,
+   "brake": 8.524,
+   "name": "brigade"
+  },
+  {
+   "model": "19DC7A1A",
+   "grip": 1.237,
+   "brake": 12.562,
+   "name": "buccaneer"
+  },
+  {
+   "model": "FE63D53A",
+   "grip": 1.4936,
+   "brake": 15.138,
+   "handling": 0.87,
+   "name": "buffalo"
+  },
+  {
+   "model": "5D528CAE",
+   "grip": 1.5457,
+   "brake": 16.213,
+   "handling": 0.98,
+   "name": "buffalo6"
+  },
+  {
+   "model": "C0867BE1",
+   "grip": 1.2254,
+   "brake": 7.947,
+   "name": "burrito"
+  },
+  {
+   "model": "6928CE2D",
+   "grip": 1.2946,
+   "name": "caddy"
+  },
+  {
+   "model": "C18EDF77",
+   "grip": 1.3101,
+   "name": "caddy2"
+  },
+  {
+   "model": "56CBAFCB",
+   "grip": 0.4137,
+   "brake": 8.347,
+   "name": "caracara4x4"
+  },
+  {
+   "model": "74204E80",
+   "grip": 1.8065,
+   "brake": 17.901,
+   "name": "carbonizzare"
+  },
+  {
+   "model": "0A834213",
+   "grip": 2.0529,
+   "brake": 18.802,
+   "name": "carbonrs"
+  },
+  {
+   "model": "86103679",
+   "grip": 1.3439,
+   "brake": 9.968,
+   "name": "cavalcade3"
+  },
+  {
+   "model": "0C6D8F2C",
+   "grip": 1.5207,
+   "brake": 15.587,
+   "name": "chavosxs"
+  },
+  {
+   "model": "0637077C",
+   "grip": 1.8348,
+   "brake": 16.844,
+   "name": "cheetah2"
+  },
+  {
+   "model": "96318472",
+   "grip": 1.2243,
+   "brake": 12.836,
+   "name": "chino"
+  },
+  {
+   "model": "EF2012C2",
+   "grip": 1.3382,
+   "brake": 10.753,
+   "name": "cliffhanger"
+  },
+  {
+   "model": "2D5CEE43",
+   "grip": 0.9898,
+   "brake": 9.195,
+   "name": "coach"
+  },
+  {
+   "model": "18DF81F2",
+   "grip": 1.9883,
+   "brake": 18.46,
+   "handling": 1.0,
+   "handlingAt": 1.998,
+   "name": "comet7"
+  },
+  {
+   "model": "9EDBAE35",
+   "grip": 1.7986,
+   "brake": 16.721,
+   "name": "cometretro"
+  },
+  {
+   "model": "8CD8CB2C",
+   "grip": 0.9885,
+   "brake": 3.474,
+   "name": "contender"
+  },
+  {
+   "model": "8026627D",
+   "grip": 1.6861,
+   "brake": 16.916,
+   "name": "coquette"
+  },
+  {
+   "model": "BD18A62C",
+   "grip": 1.2239,
+   "brake": 13.151,
+   "name": "coquette2"
+  },
+  {
+   "model": "3405B7E9",
+   "grip": 1.8585,
+   "brake": 18.641,
+   "handling": 0.857,
+   "handlingAt": 1.998,
+   "name": "coquette4"
+  },
+  {
+   "model": "FF3FAC68",
+   "grip": 1.429,
+   "brake": 7.896,
+   "name": "crawler"
+  },
+  {
+   "model": "05866BAD",
+   "grip": 1.5369,
+   "brake": 16.331,
+   "handling": 0.96,
+   "name": "cypher"
+  },
+  {
+   "model": "F4F32CE5",
+   "grip": 0.3313,
+   "brake": 8.41,
+   "name": "declasse500"
+  },
+  {
+   "model": "BEB45423",
+   "grip": 1.2087,
+   "brake": 12.272,
+   "name": "devanity"
+  },
+  {
+   "model": "8597B199",
+   "grip": 1.3297,
+   "brake": 14.204,
+   "name": "deviant"
+  },
+  {
+   "model": "B2380F78",
+   "grip": 1.4743,
+   "brake": 14.986,
+   "handling": 0.78,
+   "name": "dominator"
+  },
+  {
+   "model": "B7CCF553",
+   "grip": 1.5514,
+   "brake": 15.039,
+   "handling": 0.75,
+   "name": "dominator7"
+  },
+  {
+   "model": "D381CA0C",
+   "grip": 1.7392,
+   "brake": 17.222,
+   "name": "dominator9"
+  },
+  {
+   "model": "C1E138AA",
+   "grip": 1.2549,
+   "brake": 13.579,
+   "name": "dominatorbuggy"
+  },
+  {
+   "model": "99AA0B25",
+   "grip": 1.2812,
+   "brake": 13.626,
+   "name": "dominatorclassic"
+  },
+  {
+   "model": "0483CB0F",
+   "grip": 0.3883,
+   "brake": 9.394,
+   "name": "dorado"
+  },
+  {
+   "model": "B7DA49A8",
+   "grip": 1.9552,
+   "brake": 19.085,
+   "name": "double"
+  },
+  {
+   "model": "ED35894A",
+   "grip": 1.6792,
+   "brake": 16.143,
+   "handling": 1.0,
+   "name": "drafter"
+  },
+  {
+   "model": "D1978A5C",
+   "grip": 0.4674,
+   "brake": 9.809,
+   "name": "dubsta"
+  },
+  {
+   "model": "3C513F9A",
+   "grip": 1.0097,
+   "name": "eboost"
+  },
+  {
+   "model": "E719C563",
+   "grip": 1.655,
+   "brake": 16.401,
+   "name": "elegy"
+  },
+  {
+   "model": "6B156C7C",
+   "grip": 2.2242,
+   "brake": 21.0,
+   "handling": 1.0,
+   "handlingAt": 1.998,
+   "name": "emerus"
+  },
+  {
+   "model": "06EACA67",
+   "grip": 1.098,
+   "brake": 7.945,
+   "name": "emperor"
+  },
+  {
+   "model": "2176A9D4",
+   "grip": 1.6374,
+   "brake": 16.21,
+   "name": "enduro"
+  },
+  {
+   "model": "09DD0B2F",
+   "grip": 1.752,
+   "brake": 16.615,
+   "name": "esskey"
+  },
+  {
+   "model": "87F9A2F4",
+   "grip": 1.6884,
+   "brake": 15.811,
+   "name": "FCr"
+  },
+  {
+   "model": "222F408B",
+   "grip": 1.3817,
+   "brake": 14.291,
+   "name": "feroci"
+  },
+  {
+   "model": "F0776A5B",
+   "grip": 0.3088,
+   "brake": 6.522,
+   "name": "firetruk2"
+  },
+  {
+   "model": "4214C243",
+   "grip": 1.4721,
+   "brake": 15.568,
+   "handling": 0.94,
+   "name": "fr36"
+  },
+  {
+   "model": "497E0C3B",
+   "grip": 2.0638,
+   "brake": 18.572,
+   "handling": 0.954,
+   "handlingAt": 1.998,
+   "name": "furia"
+  },
+  {
+   "model": "B328AF2C",
+   "grip": 1.349,
+   "brake": 8.776,
+   "name": "futo"
+  },
+  {
+   "model": "B8A9CFAD",
+   "grip": 1.2812,
+   "brake": 13.918,
+   "name": "ganado"
+  },
+  {
+   "model": "9626C217",
+   "grip": 1.7122,
+   "brake": 17.165,
+   "handling": 0.928,
+   "name": "gauntlet4"
+  },
+  {
+   "model": "8537830E",
+   "grip": 1.3049,
+   "brake": 13.302,
+   "name": "gauntlet5"
+  },
+  {
+   "model": "14CF5C1A",
+   "grip": 1.3044,
+   "name": "golfcarthotrod"
+  },
+  {
+   "model": "EE3CCE80",
+   "grip": 1.3636,
+   "brake": 9.729,
+   "name": "granger"
+  },
+  {
+   "model": "490A96D5",
+   "grip": 1.3837,
+   "brake": 14.152,
+   "name": "granger3600lx"
+  },
+  {
+   "model": "BD2569E2",
+   "grip": 1.5139,
+   "brake": 14.967,
+   "name": "gresleyxt"
+  },
+  {
+   "model": "7E9F7092",
+   "grip": 1.4833,
+   "brake": 14.923,
+   "name": "greta"
+  },
+  {
+   "model": "77B55D68",
+   "grip": 1.2794,
+   "brake": 13.304,
+   "name": "grouse"
+  },
+  {
+   "model": "D3E3CCE2",
+   "grip": 1.9209,
+   "brake": 16.137,
+   "handling": 1.0,
+   "handlingAt": 1.998,
+   "name": "growler"
+  },
+  {
+   "model": "FF75BABB",
+   "grip": 0.2611,
+   "brake": 5.45,
+   "name": "hauler"
+  },
+  {
+   "model": "CD97F52C",
+   "grip": 1.1671,
+   "brake": 8.388,
+   "name": "hellion"
+  },
+  {
+   "model": "93B816BD",
+   "grip": 1.3533,
+   "brake": 13.149,
+   "name": "hermes"
+  },
+  {
+   "model": "C0A606B0",
+   "grip": 1.2288,
+   "brake": 8.113,
+   "name": "hustler"
+  },
+  {
+   "model": "E46E0D83",
+   "grip": 1.3367,
+   "brake": 14.736,
+   "name": "impaler5"
+  },
+  {
+   "model": "BE0A4AFA",
+   "grip": 1.2458,
+   "brake": 13.088,
+   "name": "impaler6"
+  },
+  {
+   "model": "417C82BA",
+   "grip": 1.8852,
+   "brake": 17.908,
+   "name": "infernus2"
+  },
+  {
+   "model": "BA9680C7",
+   "grip": 1.3544,
+   "brake": 14.436,
+   "name": "intruder"
+  },
+  {
+   "model": "D55ED8B4",
+   "grip": 0.301,
+   "brake": 7.348,
+   "name": "iota"
+  },
+  {
+   "model": "CE88602D",
+   "grip": 2.0833,
+   "brake": 19.885,
+   "name": "italirsx"
+  },
+  {
+   "model": "07A28EDC",
+   "grip": 0.2294,
+   "brake": 6.699,
+   "name": "journey"
+  },
+  {
+   "model": "AF0544CA",
+   "grip": 1.4726,
+   "brake": 16.324,
+   "name": "jubilee"
+  },
+  {
+   "model": "91B0BE04",
+   "grip": 1.7998,
+   "brake": 16.917,
+   "name": "jugular"
+  },
+  {
+   "model": "B4C33611",
+   "grip": 1.2463,
+   "brake": 8.535,
+   "name": "kamacho"
+  },
+  {
+   "model": "D376E60B",
+   "grip": 1.4186,
+   "brake": 14.34,
+   "name": "landstalker2"
+  },
+  {
+   "model": "21CE01E2",
+   "grip": 1.4073,
+   "brake": 14.131,
+   "name": "lasso"
+  },
+  {
+   "model": "7EB6609D",
+   "grip": 2.044,
+   "brake": 20.024,
+   "name": "lectro"
+  },
+  {
+   "model": "3FEF4C16",
+   "grip": 1.582,
+   "brake": 15.006,
+   "name": "lowline"
+  },
+  {
+   "model": "355A3150",
+   "grip": 1.7825,
+   "brake": 15.221,
+   "handling": 0.94,
+   "name": "mambagt"
+  },
+  {
+   "model": "A9E94CCE",
+   "grip": 1.2143,
+   "brake": 12.86,
+   "name": "manana"
+  },
+  {
+   "model": "CEADEC47",
+   "grip": 1.6057,
+   "brake": 15.92,
+   "name": "manchez"
+  },
+  {
+   "model": "6DF2B209",
+   "grip": 1.1014,
+   "brake": 11.598,
+   "name": "marshall"
+  },
+  {
+   "model": "2D34D472",
+   "grip": 1.4044,
+   "brake": 14.257,
+   "name": "meritlx"
+  },
+  {
+   "model": "400D352A",
+   "grip": 1.311,
+   "brake": 13.767,
+   "name": "mesa"
+  },
+  {
+   "model": "03F76A66",
+   "grip": 1.3085,
+   "brake": 13.448,
+   "name": "minivan"
+  },
+  {
+   "model": "D879B1C4",
+   "grip": 1.4504,
+   "brake": 14.322,
+   "name": "montagne"
+  },
+  {
+   "model": "916C3935",
+   "grip": 1.4138,
+   "brake": 14.509,
+   "name": "montagnepu"
+  },
+  {
+   "model": "37DD851F",
+   "grip": 1.3281,
+   "brake": 8.669,
+   "name": "montagnexl"
+  },
+  {
+   "model": "26C024CC",
+   "grip": 0.2445,
+   "brake": 6.666,
+   "name": "moocher"
+  },
+  {
+   "model": "732E594F",
+   "grip": 0.2864,
+   "brake": 7.063,
+   "name": "mule"
+  },
+  {
+   "model": "BDAFE9F0",
+   "grip": 1.9064,
+   "brake": 17.173,
+   "name": "neon"
+  },
+  {
+   "model": "28B7274C",
+   "grip": 1.6045,
+   "brake": 13.485,
+   "name": "nightblade2"
+  },
+  {
+   "model": "E368EF47",
+   "grip": 1.4201,
+   "brake": 7.519,
+   "name": "nimbe"
+  },
+  {
+   "model": "7B407545",
+   "grip": 1.3721,
+   "brake": 13.386,
+   "name": "outlaw"
+  },
+  {
+   "model": "3DCC6CD0",
+   "grip": 0.2251,
+   "brake": 6.109,
+   "name": "packer"
+  },
+  {
+   "model": "0C5CC67D",
+   "grip": 1.8992,
+   "brake": 17.701,
+   "name": "paragon"
+  },
+  {
+   "model": "D970FC62",
+   "grip": 1.2251,
+   "brake": 3.304,
+   "name": "parkland"
+  },
+  {
+   "model": "23201EB3",
+   "grip": 1.1458,
+   "brake": 7.655,
+   "name": "patriot3"
+  },
+  {
+   "model": "1A44A7F7",
+   "grip": 1.4949,
+   "brake": 14.846,
+   "name": "penumbra"
+  },
+  {
+   "model": "69E2278E",
+   "grip": 1.628,
+   "brake": 14.382,
+   "name": "penumbraff"
+  },
+  {
+   "model": "C306C197",
+   "grip": 0.2318,
+   "brake": 7.785,
+   "name": "phantom3"
+  },
+  {
+   "model": "DAD5745B",
+   "grip": 1.2509,
+   "brake": 12.887,
+   "handling": 0.82,
+   "name": "phoenix"
+  },
+  {
+   "model": "74345147",
+   "grip": 1.2818,
+   "brake": 13.378,
+   "name": "picador"
+  },
+  {
+   "model": "D6180FB1",
+   "grip": 1.4896,
+   "brake": 15.013,
+   "name": "pmp700"
+  },
+  {
+   "model": "C0F2E29E",
+   "grip": 1.2625,
+   "brake": 12.992,
+   "name": "primo"
+  },
+  {
+   "model": "0A3959A0",
+   "grip": 1.5108,
+   "brake": 20.305,
+   "name": "pulsebike"
+  },
+  {
+   "model": "F58B4E42",
+   "grip": 1.5384,
+   "brake": 8.965,
+   "name": "ragno"
+  },
+  {
+   "model": "E8E6E83C",
+   "grip": 1.6668,
+   "brake": 15.933,
+   "name": "raiden"
+  },
+  {
+   "model": "03533C75",
+   "grip": 1.1284,
+   "brake": 8.46,
+   "name": "rancher"
+  },
+  {
+   "model": "48F1A02C",
+   "grip": 1.3554,
+   "brake": 8.636,
+   "name": "rebel"
+  },
+  {
+   "model": "F6F8963D",
+   "grip": 1.5414,
+   "brake": 15.952,
+   "name": "reblagts"
+  },
+  {
+   "model": "504CB073",
+   "grip": 1.2994,
+   "brake": 13.742,
+   "name": "reclaimer"
+  },
+  {
+   "model": "B47C0A26",
+   "grip": 1.1772,
+   "brake": 7.243,
+   "name": "reclaimerclassic"
+  },
+  {
+   "model": "589C7CA0",
+   "grip": 0.2571,
+   "brake": 3.111,
+   "name": "rentalbus"
+  },
+  {
+   "model": "10F9C5D6",
+   "grip": 1.4214,
+   "brake": 13.909,
+   "name": "riata"
+  },
+  {
+   "model": "2CD2E727",
+   "grip": 1.4314,
+   "brake": 7.566,
+   "name": "riataclassic"
+  },
+  {
+   "model": "E35A0E73",
+   "grip": 1.4718,
+   "name": "ridgway"
+  },
+  {
+   "model": "C4BDE3DB",
+   "grip": 0.2115,
+   "brake": 7.221,
+   "name": "riot"
+  },
+  {
+   "model": "1248CA3A",
+   "grip": 1.3771,
+   "brake": 13.847,
+   "name": "ruiner"
+  },
+  {
+   "model": "F23FE089",
+   "grip": 0.3928,
+   "brake": 12.515,
+   "name": "rumpo"
+  },
+  {
+   "model": "55AC74DB",
+   "grip": 1.6796,
+   "brake": 16.075,
+   "name": "sanchez"
+  },
+  {
+   "model": "485DF7C9",
+   "grip": 0.2601,
+   "brake": 13.704,
+   "name": "sandking_4dr"
+  },
+  {
+   "model": "3E5FF14F",
+   "grip": 0.8083,
+   "brake": 13.887,
+   "name": "sandkingxt"
+  },
+  {
+   "model": "78ED53FF",
+   "grip": 1.8248,
+   "brake": 16.921,
+   "name": "schafter3"
+  },
+  {
+   "model": "1EEEAB2F",
+   "grip": 1.4512,
+   "brake": 15.804,
+   "handling": 1.0,
+   "name": "schafters"
+  },
+  {
+   "model": "ED971FF4",
+   "grip": 1.8116,
+   "brake": 16.472,
+   "name": "schutzen"
+  },
+  {
+   "model": "FB9AE09A",
+   "grip": 1.3932,
+   "brake": 13.804,
+   "name": "sentinelclassic2"
+  },
+  {
+   "model": "DE950BC5",
+   "grip": 2.1302,
+   "brake": 20.578,
+   "name": "sfb1000"
+  },
+  {
+   "model": "1F9BB986",
+   "grip": 0.3956,
+   "brake": 9.459,
+   "name": "shifter"
+  },
+  {
+   "model": "8B32861B",
+   "grip": 0.3439,
+   "brake": 11.925,
+   "name": "shuttle"
+  },
+  {
+   "model": "7A676095",
+   "grip": 1.1438,
+   "brake": 12.046,
+   "name": "slamvan"
+  },
+  {
+   "model": "C8D22DEC",
+   "grip": 1.5085,
+   "brake": 14.866,
+   "name": "sovereign107"
+  },
+  {
+   "model": "FD712CE6",
+   "grip": 1.2027,
+   "brake": 12.039,
+   "name": "speedo"
+  },
+  {
+   "model": "3ED61D3E",
+   "grip": 0.2349,
+   "brake": 9.878,
+   "name": "spritz"
+  },
+  {
+   "model": "D2BCF538",
+   "grip": 1.2522,
+   "brake": 13.391,
+   "name": "stallion"
+  },
+  {
+   "model": "D9E0599E",
+   "grip": 1.3476,
+   "brake": 13.545,
+   "name": "stanier"
+  },
+  {
+   "model": "29014981",
+   "grip": 1.2033,
+   "brake": 11.988,
+   "name": "stanier55"
+  },
+  {
+   "model": "2349C98F",
+   "grip": 1.4038,
+   "brake": 3.446,
+   "name": "stanierg2"
+  },
+  {
+   "model": "56729DC4",
+   "grip": 0.2532,
+   "brake": 7.039,
+   "name": "stockade"
+  },
+  {
+   "model": "0B6B7ED5",
+   "grip": 1.5804,
+   "brake": 15.319,
+   "name": "sugoi"
+  },
+  {
+   "model": "41C94862",
+   "grip": 1.5444,
+   "brake": 15.686,
+   "handling": 1.0,
+   "name": "sultan"
+  },
+  {
+   "model": "59FF2889",
+   "grip": 1.2341,
+   "brake": 7.825,
+   "name": "sungrazer"
+  },
+  {
+   "model": "4C37F874",
+   "grip": 1.4595,
+   "name": "Swamp"
+  },
+  {
+   "model": "6317A450",
+   "grip": 0.2761,
+   "brake": 7.225,
+   "name": "taco"
+  },
+  {
+   "model": "F0D879DD",
+   "grip": 1.6011,
+   "brake": 15.634,
+   "name": "tailgater2"
+  },
+  {
+   "model": "0225A12A",
+   "grip": 2.0169,
+   "brake": 20.171,
+   "handling": 0.833,
+   "handlingAt": 1.998,
+   "name": "tempesta"
+  },
+  {
+   "model": "B640027A",
+   "grip": 2.1582,
+   "brake": 21.46,
+   "name": "thrax"
+  },
+  {
+   "model": "832FBD74",
+   "grip": 0.2886,
+   "brake": 7.258,
+   "name": "tiptruck"
+  },
+  {
+   "model": "CC17886A",
+   "grip": 1.5986,
+   "brake": 15.87,
+   "name": "toros"
+  },
+  {
+   "model": "190DB6FC",
+   "grip": 0.2209,
+   "brake": 8.495,
+   "name": "towtruck"
+  },
+  {
+   "model": "BA1A9AC3",
+   "grip": 1.2408,
+   "brake": 13.047,
+   "name": "transgressor"
+  },
+  {
+   "model": "9EC09232",
+   "grip": 1.2242,
+   "brake": 13.613,
+   "name": "tulip"
+  },
+  {
+   "model": "20962239",
+   "grip": 1.1823,
+   "brake": 12.433,
+   "name": "tulip2"
+  },
+  {
+   "model": "6914F0A4",
+   "grip": 1.2231,
+   "brake": 13.561,
+   "name": "vamos"
+  },
+  {
+   "model": "5E82D608",
+   "grip": 1.5948,
+   "brake": 16.238,
+   "name": "vectre"
+  },
+  {
+   "model": "C5293143",
+   "grip": 1.3513,
+   "brake": 15.853,
+   "name": "verus"
+  },
+  {
+   "model": "462A23E1",
+   "grip": 1.7522,
+   "brake": 16.641,
+   "name": "vigero3"
+  },
+  {
+   "model": "E5ACCBE0",
+   "grip": 2.083,
+   "brake": 19.114,
+   "handling": 1.0,
+   "handlingAt": 1.998,
+   "name": "vitello"
+  },
+  {
+   "model": "45737BDD",
+   "grip": 1.4038,
+   "brake": 14.716,
+   "name": "vivanite"
+  },
+  {
+   "model": "186F2E11",
+   "grip": 1.5324,
+   "brake": 15.577,
+   "handling": 0.938,
+   "name": "vstr"
+  },
+  {
+   "model": "EF39491E",
+   "grip": 1.337,
+   "brake": 8.255,
+   "name": "walton"
+  },
+  {
+   "model": "94970469",
+   "grip": 1.254,
+   "brake": 3.088,
+   "name": "wastelander"
+  },
+  {
+   "model": "30CA5AC0",
+   "grip": 0.4142,
+   "brake": 11.279,
+   "name": "willard"
+  },
+  {
+   "model": "2B2E9C3F",
+   "grip": 1.4951,
+   "brake": 16.659,
+   "name": "windsor2"
+  },
+  {
+   "model": "5076A5DE",
+   "grip": 1.3149,
+   "brake": 12.85,
+   "name": "woodland"
+  },
+  {
+   "model": "1208432D",
+   "grip": 1.1531,
+   "brake": 11.187,
+   "name": "wymankitcar"
+  },
+  {
+   "model": "2BBAB2AD",
+   "grip": 1.4777,
+   "brake": 14.56,
+   "name": "xls"
+  },
+  {
+   "model": "9FAEDEE9",
+   "grip": 1.2821,
+   "brake": 13.34,
+   "name": "yosemite"
+  },
+  {
+   "model": "E590C2EB",
+   "grip": 1.3917,
+   "brake": 13.479,
+   "name": "yosemite1500"
+  },
+  {
+   "model": "76339500",
+   "grip": 0.3908,
+   "brake": 7.156,
+   "name": "youga2"
+  },
+  {
+   "model": "D7265F71",
+   "grip": 1.1448,
+   "brake": 8.257,
+   "name": "yougaxl"
+  },
+  {
+   "model": "BC7992D1",
+   "grip": 1.44,
+   "brake": 15.038,
+   "name": "zion2"
+  },
+  {
+   "model": "403D7B74",
+   "grip": 1.556,
+   "brake": 12.765,
+   "name": "zombieb"
+  },
+  {
+   "model": "92AC9F01",
+   "grip": 1.919,
+   "brake": 19.726,
+   "name": "zorrusso"
+  }
+ ]
+}

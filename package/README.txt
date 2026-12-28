@@ -1,0 +1,77 @@
+Formula GTA {version}
+for Grand Theft Auto VI, game build 1.0.2.1, on VODKA or LMB
+
+Your opponents in road races drive for themselves: a practised racing line, real
+braking points, room for the car beside them, and no speeding up when they fall
+behind. Nothing about their cars is changed, except in Verstappen mode, which
+says so.
+
+
+INSTALL
+1. Close the game and the launcher.
+2. Open the mods folder of your launcher:
+     VODKA   Mods > Folders > "Open folder" in the launcher
+     LMB     %LOCALAPPDATA%\larp\mods  (paste it into the Explorer's address bar)
+3. Copy what is inside the folder "mods" of this zip into it: race_ai.dll and
+   the folder race_ai, side by side.
+4. Start the game from the launcher, with native mods switched on.
+Using both launchers? Copy it into both folders; each keeps its own settings.
+To update, copy the new files over the old ones. Your settings are kept.
+To remove the mod, delete the two again. Your save is never touched.
+Other launchers are untested.
+
+
+SETTINGS
+Press F12 in the game. Arrow keys choose and change, R resets, F12 closes.
+  Disable catch-up      On is fair: only driving decides the race. Off: the game
+                        speeds up cars behind you and slows those ahead.
+  Better Drivers        On: the mod drives your opponents. Off: the game does, and
+                        the settings below are grey.
+  Verstappen mode       Cheats, and says so. The drivers do all they can, whatever
+                        the difficulty, and their cars pull harder and run faster
+                        on the straights, by just enough to come close to the best
+                        the car could do. Needs catch-up disabled.
+  Difficulty            Very Easy, Easy, Medium (the start) or Hard. Hard is as fast
+                        as the drivers get in honest cars. A lap takes about 2%
+                        longer on Medium, 5% on Easy, 10% on Very Easy.
+  Fine-tune             Folds out two sliders. Pace is the difficulty in small
+                        steps. Aggression is how closely they race you; it does not
+                        change their speed.
+Changes count at once, also in the middle of a race.
+
+
+WHERE IT WORKS
+Practised lines: 17 road courses, among them the Gellhorn circuits and the
+street races of Vice City.
+Any other road race: the mod learns the course while you race there, and its
+drivers take over once they know the way.
+Dirt races and motorcycles: the game's own drivers ride, without catch-up and
+more careful around you.
+
+
+IF SOMETHING IS WRONG
+- F12 does nothing: check that race_ai.dll is in the mods folder of the launcher
+  you started, and in VODKA under Mods that it is switched on.
+- To report a problem in a race: press F12, switch on "Record for a problem
+  report", race until it happens, and switch it off again. That puts one zip into
+  the folder race_ai/reports. Attach it to your report at
+  https://github.com/pancakeofwallst/formulagta/issues and say which race it was,
+  which car you drove and what went wrong. If the game closes while it records,
+  the zip is made at the next start.
+- If F12 does not work, attach race_ai/probe.log instead.
+- Odd behaviour after an update: delete race_ai/live_controls.json and
+  race_ai/car_grip.json. Both are made again.
+Known limits are listed on the project's page.
+
+
+WHAT IT KEEPS
+The mod never goes online and sends nothing. In its folder race_ai it keeps your
+settings, the grip and pace it measured for cars, courses it learned, and
+probe.log, a short log of the last start. Races are recorded only while you have
+switched on "Record for a problem report": where the cars were and what their
+drivers did. Nothing of it holds your name, accounts, save or folder names.
+
+
+Credits: worldsmith by worldsmithh, whose public work showed how to reach the
+game's own functions.
+Free software under the GNU GPL, version 3 or later: see LICENSE.txt.
