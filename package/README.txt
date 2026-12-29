@@ -1,5 +1,5 @@
 Formula GTA {version}
-for Grand Theft Auto VI, game build 1.0.2.1, on VODKA or LMB
+for Grand Theft Auto VI, game build 1.0.2.1
 
 Your opponents in road races drive for themselves: a practised racing line, real
 braking points, room for the car beside them, and no speeding up when they fall
@@ -12,13 +12,13 @@ INSTALL
 2. Open the mods folder of your launcher:
      VODKA   Mods > Folders > "Open folder" in the launcher
      LMB     %LOCALAPPDATA%\larp\mods  (paste it into the Explorer's address bar)
+     Others  see "Launchers" at https://github.com/pancakeofwallst/formulagta
 3. Copy what is inside the folder "mods" of this zip into it: race_ai.dll and
    the folder race_ai, side by side.
 4. Start the game from the launcher, with native mods switched on.
-Using both launchers? Copy it into both folders; each keeps its own settings.
+Using several launchers? Copy it into the mods folder of each.
 To update, copy the new files over the old ones. Your settings are kept.
 To remove the mod, delete the two again. Your save is never touched.
-Other launchers are untested.
 
 
 SETTINGS

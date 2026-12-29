@@ -30,11 +30,11 @@ Now, for Claude's summary of our release:
 <!-- ============ YOUR PART ENDS HERE ============ -->
 
 **[Download](https://github.com/pancakeofwallst/formulagta/releases/latest)** ·
-[Install](#install) · [Settings](#settings) · [Courses](#courses) · [Known limits](#known-limits) · [Report a problem](#something-wrong)
+[Install](#install) · [Launchers](#launchers) · [Settings](#settings) · [Courses](#courses) · [Known limits](#known-limits) · [Report a problem](#something-wrong)
 
 > [!NOTE]
-> This is a **release candidate** for 1.0, for game build **1.0.2.1** on **VODKA** and **LMB**. It has been raced a lot, but
-> only on one PC so far. If it misbehaves on yours, please [say so](#something-wrong).
+> This is a **release candidate** for 1.0, for game build **1.0.2.1**. It runs in [ten launchers](#launchers). It has been raced
+> a lot, but only on one PC so far. If it misbehaves on yours, please [say so](#something-wrong).
 
 ## What it does
 
@@ -59,13 +59,7 @@ And then there is [Verstappen mode](#verstappen-mode), which cheats and says so.
 > Close the game and the launcher first.
 
 1. [Download the zip](https://github.com/pancakeofwallst/formulagta/releases/latest) and open it. It holds a folder named `mods`.
-2. Copy what is **inside** that folder into the mods folder of your launcher:
-
-   | Launcher | Where its mods folder is |
-   | --- | --- |
-   | VODKA | Mods > Folders > "Open folder" in the launcher |
-   | LMB | `%LOCALAPPDATA%\larp\mods` (paste it into the Explorer's address bar) |
-
+2. Copy what is **inside** that folder into the mods folder of [your launcher](#launchers). Make the folder if it is missing.
    It should then look like this:
 
    ```text
@@ -76,17 +70,34 @@ And then there is [Verstappen mode](#verstappen-mode), which cheats and says so.
 
 3. Start the game with native mods switched on, and press **F12**. If the settings window opens, you are done.
 
-There is nothing else to install. If you use both launchers, copy the files into both; each keeps its own settings.
+There is nothing else to install. If you use several launchers, copy the files into the mods folder of each.
+Some launchers read more than one mods folder: keep the mod in only one of them.
 
 **AmericasLauncher** can also do the first install for you: Mods, Browse Portwatch mods, Formula GTA.
 If it says "This file already exists", you already have the mod. To update, copy the new files over the old ones by hand.
-<!-- Only true once the mod is listed on PortWatch. Try it then, or delete the line above. -->
 
 **To update,** copy the new files over the old ones by hand. Your settings and what the drivers have learned stay.
 
 **To remove it,** delete `race_ai.dll` and the folder `race_ai`. The mod never touches your save.
 
-**Other launchers** are untested. One that loads DLLs from a `mods` folder and runs game build 1.0.2.1 may work. If you try one,
+### Launchers
+
+The same files work in all of these, in limited testing so far. You can paste a path that starts with `%LOCALAPPDATA%` into the Explorer's address bar.
+
+| Launcher | Its mods folder | Tested |
+| --- | --- | --- |
+| VODKA | Mods > Folders > "Open folder" in the launcher | Raced, works as expected |
+| Larp More Better (LMB) | `%LOCALAPPDATA%\larp\mods` | Raced, works as expected |
+| LarpCity | `%LOCALAPPDATA%\larp\mods`, the same folder as LMB | Raced, works as expected |
+| Darner | `%LOCALAPPDATA%\darner\mods` | Raced, works as expected |
+| Tequila | `mods` beside `tequila.exe` | Raced, works as expected |
+| VIctory Bogdy | `mods` beside `victory-amd.exe` | Raced, works as expected |
+| Suspect, Classic engine | `%LOCALAPPDATA%\Suspect\mods` | Raced, works as expected |
+| Coroq | `%LOCALAPPDATA%\Coroq\mods` | Raced, works as expected |
+| FoxHound | `%LOCALAPPDATA%\victory\mods` | Installs and loads, not raced yet |
+| SandBar | `%LOCALAPPDATA%\victory\mods`, the same folder as FoxHound | Installs and loads, not raced yet |
+
+**Another launcher?** One that loads DLLs from a `mods` folder and runs game build 1.0.2.1 may work. If you try one,
 [let me know](https://github.com/pancakeofwallst/formulagta/issues) how it went. On any other game build, the mod is made to do nothing.
 
 ## Settings

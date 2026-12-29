@@ -12,7 +12,7 @@ body:
     id: launcher
     attributes:
       label: Launcher
-      options: [VODKA, LMB, Another one (say which below)]
+      options: [VODKA, LMB, LarpCity, Darner, Tequila, VIctory Bogdy, Suspect, Coroq, FoxHound, SandBar, Another one (say which below)]
     validations:
       required: true
   - type: input
