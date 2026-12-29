@@ -1,5 +1,6 @@
 #include "ingame_menu.hpp"
 
+#include "crash_report.hpp"
 #include "max_sound.hpp"
 #include "menu_canvas.hpp"
 #include "menu_view.hpp"
@@ -19,6 +20,11 @@ using race_ai::menu::Screen;
 constexpr wchar_t kClassName[] = L"RaceAiSettingsScreen";
 constexpr char kReadyText[] =
     "Changes are saved and work at once, even in a race.";
+// The question after a crash waits until the game's window has been in front
+// for this long, and then takes no answer for a moment: people press Enter to
+// get through the start of a game.
+constexpr std::uint64_t kAskAfterMs = 3000;
+constexpr std::uint64_t kNoAnswerMs = 1000;
 
 bool Ours(HWND window) {
   DWORD process = 0;
@@ -170,6 +176,11 @@ struct IngameMenuRuntime::Window {
   std::uint64_t report_seen = 0;
   KeptKeys keys;
   MaxSound sound;
+  // The question after a crash is shown instead of the settings.
+  bool asking = false;
+  std::uint64_t answers_from = 0;
+  race_ai::menu::CrashScreen crash;
+  race_ai::crash::Opener opener;
 
   static LRESULT CALLBACK Proc(HWND window, UINT message, WPARAM wide,
                                LPARAM param) {
@@ -186,9 +197,16 @@ struct IngameMenuRuntime::Window {
                       self->scale;
       const float y = static_cast<float>(static_cast<short>(HIWORD(param))) /
                       self->scale;
+      if (self->asking && message == WM_LBUTTONDOWN) {
+        const int choice = race_ai::menu::CrashChoiceAt(x, y);
+        if (choice >= 0 && GetTickCount64() >= self->answers_from) {
+          self->Choose(choice);
+        }
+        return 0;
+      }
       switch (message) {
         case WM_CLOSE:
-          self->Close();
+          self->Dismiss();
           return 0;
         case WM_LBUTTONDOWN:
           SetCapture(window);
@@ -248,6 +266,7 @@ struct IngameMenuRuntime::Window {
   bool Open(HWND front) {
     game = front;
     if (!ReadArea(&game_area)) return false;
+    asking = false;
     const bool tweaks_open = screen.tweaks_open;
     screen = Screen{};
     screen.tweaks_open = tweaks_open;
@@ -256,6 +275,25 @@ struct IngameMenuRuntime::Window {
     screen.status = kReadyText;
     screen.recording = owner->report_wanted();
     if (screen.recording) TellReport();
+    return Appear();
+  }
+
+  // The same for the question after a crash.
+  bool Ask(HWND front) {
+    game = front;
+    if (!ReadArea(&game_area)) return false;
+    asking = true;
+    crash = race_ai::menu::CrashScreen{};
+    const race_ai::crash::Facts facts = CrashFacts();
+    crash.what = facts.what;
+    crash.where = facts.where;
+    crash.ours = facts.ours;
+    crash.file = CrashZip().filename().string();
+    answers_from = GetTickCount64() + kNoAnswerMs;
+    return Appear();
+  }
+
+  bool Appear() {
     if (!Show()) return false;
     owner->open_.store(true, std::memory_order_release);
     keys.Hold(owner->module_);
@@ -272,6 +310,83 @@ struct IngameMenuRuntime::Window {
     const bool give_back = GetForegroundWindow() == handle;
     ShowWindow(handle, SW_HIDE);
     if (give_back && IsWindow(game)) SetForegroundWindow(game);
+  }
+
+  race_ai::crash::Facts CrashFacts() const {
+    AcquireSRWLockShared(&owner->state_lock_);
+    const std::string log = owner->crash_log_;
+    ReleaseSRWLockShared(&owner->state_lock_);
+    return race_ai::crash::ReadLog(log);
+  }
+  std::filesystem::path CrashZip() const {
+    AcquireSRWLockShared(&owner->state_lock_);
+    std::filesystem::path zip = owner->crash_zip_;
+    ReleaseSRWLockShared(&owner->state_lock_);
+    return zip;
+  }
+
+  // The player's answer to the question after a crash.
+  void Choose(int choice) {
+    crash.selected = choice;
+    dirty = true;
+    if (choice == race_ai::menu::kCrashNever && !StopAsking()) {
+      crash.status = "Could not save that. You will be asked again.";
+      crash.status_is_error = true;
+      return;
+    }
+    owner->crash_waiting_.store(false, std::memory_order_release);
+    if (choice != race_ai::menu::kCrashReport) {
+      Close();
+      return;
+    }
+    crash.status = "Opening your browser...";
+    crash.status_is_error = false;
+    opener.Start(race_ai::crash::IssueUrl(CrashFacts(), crash.file), CrashZip());
+  }
+
+  bool StopAsking() const {
+    const std::filesystem::path flag =
+        std::filesystem::path(owner->StoragePath()).parent_path() / kDoNotAsk;
+    const HANDLE file =
+        CreateFileW(flag.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    CloseHandle(file);
+    return true;
+  }
+
+  void Press(Action action) {
+    if (!asking) {
+      Change(race_ai::menu::Apply(&screen, action, owner->Defaults()));
+      return;
+    }
+    if (GetTickCount64() < answers_from) return;
+    const int count = race_ai::menu::kCrashChoiceCount;
+    if (action == Action::kUp || action == Action::kDown) {
+      const int step = action == Action::kDown ? 1 : count - 1;
+      crash.selected = (crash.selected + step) % count;
+      dirty = true;
+    } else if (action == Action::kEnter) {
+      Choose(crash.selected);
+    }
+  }
+
+  // Closed by the player, which also answers the question.
+  void Dismiss() {
+    if (asking) owner->crash_waiting_.store(false, std::memory_order_release);
+    Close();
+  }
+
+  // Says what became of the browser.
+  void TellOpened() {
+    bool opened = false;
+    if (!asking || !opener.Finished(&opened)) return;
+    crash.status_is_error = !opened;
+    crash.status = opened ? "The form is in your browser. Drag the file in, "
+                            "then submit it."
+                          : "Could not open your browser. The file is in "
+                            "race_ai\\reports.";
+    dirty = true;
   }
 
   // Says how it stands with the recording for a report.
@@ -327,7 +442,10 @@ struct IngameMenuRuntime::Window {
                       height * 0.96f / race_ai::menu::kPanelMaxH,
                       width * 0.96f / race_ai::menu::kPanelW});
     const int w = static_cast<int>(std::lround(race_ai::menu::kPanelW * scale));
-    const int h = static_cast<int>(std::lround(race_ai::menu::PanelHeight(screen) * scale));
+    const float panel = asking ? race_ai::menu::CrashPanelHeight()
+                               : race_ai::menu::PanelHeight(screen);
+    const float tallest = asking ? panel : race_ai::menu::kPanelMaxH;
+    const int h = static_cast<int>(std::lround(panel * scale));
     HDC desk = GetDC(nullptr);
     HDC memory = CreateCompatibleDC(desk);
     BITMAPINFO info{};
@@ -346,13 +464,16 @@ struct IngameMenuRuntime::Window {
         Gdiplus::Bitmap picture(w, h, w * 4, PixelFormat32bppPARGB,
                                 static_cast<BYTE*>(pixels));
         race_ai::menu::GdiCanvas canvas(&picture, scale);
-        race_ai::menu::Draw(screen, RACE_AI_PROBE_VERSION, &canvas);
+        if (asking) {
+          race_ai::menu::DrawCrash(crash, RACE_AI_PROBE_VERSION, &canvas);
+        } else {
+          race_ai::menu::Draw(screen, RACE_AI_PROBE_VERSION, &canvas);
+        }
       }
       HGDIOBJ old = SelectObject(memory, bitmap);
       POINT to{game_area.left + (static_cast<int>(width) - w) / 2,
                game_area.top +
-                   static_cast<int>((height - race_ai::menu::kPanelMaxH * scale) *
-                                    0.5f)};
+                   static_cast<int>((height - tallest * scale) * 0.5f)};
       SIZE size{w, h};
       POINT from{0, 0};
       BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
@@ -404,6 +525,15 @@ void IngameMenuRuntime::SetReportStatus(const std::string& status,
   report_failed_ = failed;
   ReleaseSRWLockExclusive(&state_lock_);
   report_news_.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void IngameMenuRuntime::AskAboutCrash(const std::string& log,
+                                      const std::filesystem::path& zip) {
+  AcquireSRWLockExclusive(&state_lock_);
+  crash_log_ = log;
+  crash_zip_ = zip;
+  ReleaseSRWLockExclusive(&state_lock_);
+  crash_waiting_.store(true, std::memory_order_release);
 }
 
 void IngameMenuRuntime::SetCourseStatus(const std::string& status) {
@@ -525,6 +655,8 @@ void IngameMenuRuntime::ThreadMain() {
                        {Key('R', false), Action::kReset}};
       Key close[] = {Key(VK_ESCAPE, false), Key(VK_BACK, false)};
       std::uint64_t away_since = 0;
+      HWND in_front = nullptr;
+      std::uint64_t in_front_since = 0;
       for (;;) {
         const DWORD woke = MsgWaitForMultipleObjects(
             1, &stop_event_, FALSE, open() ? 15 : 30, QS_ALLINPUT);
@@ -538,8 +670,20 @@ void IngameMenuRuntime::ThreadMain() {
         const bool here = Ours(front);
         window.keys.Finish(false);
         const bool toggled = toggle.Hit(now) && here;
+        if (front != in_front) {
+          in_front = front;
+          in_front_since = now;
+        }
         if (!open()) {
-          if (toggled && front != window.handle && window.Open(front)) {
+          const bool elsewhere = here && front != window.handle;
+          bool ask = false;
+          if (elsewhere && !toggled &&
+              crash_waiting_.load(std::memory_order_acquire) &&
+              now - in_front_since >= kAskAfterMs) {
+            in_front_since = now;  // If it cannot be shown now, a while later.
+            ask = window.Ask(front);
+          }
+          if (ask || (toggled && elsewhere && window.Open(front))) {
             // Keys already held belong to the game.
             for (Bound& b : bound) b.key.Ignore();
             for (Key& k : close) k.Ignore();
@@ -555,7 +699,11 @@ void IngameMenuRuntime::ThreadMain() {
           away_since = now;
         }
         RECT area{};
-        if (toggled || !window.ReadArea(&area) ||
+        if (toggled) {
+          window.Dismiss();
+          continue;
+        }
+        if (!window.ReadArea(&area) ||
             (away_since != 0 && now - away_since > 400)) {
           window.Close();
           continue;
@@ -563,18 +711,17 @@ void IngameMenuRuntime::ThreadMain() {
         if (here) {
           bool closing = false;
           for (Key& k : close) closing = k.Hit(now) || closing;
-          if (closing) {
-            window.Close();
+          if (closing && !(window.asking && now < window.answers_from)) {
+            window.Dismiss();
             continue;
           }
           for (Bound& b : bound) {
-            if (b.key.Hit(now)) {
-              window.Change(race_ai::menu::Apply(&window.screen, b.action,
-                                                 Defaults()));
-            }
+            if (b.key.Hit(now)) window.Press(b.action);
           }
+          if (!open()) continue;  // That was an answer.
         }
-        if (report_news_.load(std::memory_order_acquire) !=
+        window.TellOpened();
+        if (!window.asking && report_news_.load(std::memory_order_acquire) !=
             window.report_seen) {
           window.TellReport();
         }

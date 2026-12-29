@@ -159,6 +159,29 @@ std::string AggressionText(const core::LiveMenuConfig& state) {
   return text;
 }
 
+// The panel itself and what stands at the top of it.
+void DrawPanel(float height, const char* version, Canvas* canvas) {
+  canvas->Rect(0.0f, 0.0f, kPanelW, height, kPanelBg);
+  canvas->Rect(0.0f, 0.0f, kPanelW, kHeaderH, kHeaderBg);
+  canvas->Rect(0.0f, kHeaderH - 2.0f, kPanelW, 2.0f, kAccent);
+  canvas->Rect(0.0f, 0.0f, kPanelW, 1.5f, kBorder);
+  canvas->Rect(0.0f, height - 1.5f, kPanelW, 1.5f, kBorder);
+  canvas->Rect(0.0f, 0.0f, 1.5f, height, kBorder);
+  canvas->Rect(kPanelW - 1.5f, 0.0f, 1.5f, height, kBorder);
+  canvas->Text("FORMULA GTA", kLeft, 14.0f, 32.0f, kText, 0, true);
+  char corner[48];
+  std::snprintf(corner, sizeof(corner), "v%s", version);
+  canvas->Text(corner, kRight, 14.0f, 17.0f, kMuted, 2, false);
+  // Its notice asks for this where the player sees it.
+  canvas->Text("worldsmith by worldsmithh", kRight, 38.0f, 14.0f, kMuted, 2,
+               false);
+}
+
+constexpr const char* kCrashChoices[kCrashChoiceCount] = {
+    "Report it on GitHub", "Not now", "Don't ask again"};
+constexpr float kCrashFirst = 318.0f;
+constexpr float kCrashRowH = 50.0f;
+
 // The small arrow of the fold: right when closed, down when open.
 void DrawArrow(float x, float y, bool open, std::uint32_t colour,
                Canvas* canvas) {
@@ -289,20 +312,7 @@ core::LiveMenuConfig Click(Screen* screen, float x, float y, bool drag,
 void Draw(const Screen& screen, const char* version, Canvas* canvas) {
   const core::LiveMenuConfig& state = screen.state;
   const float height = PanelHeight(screen);
-  canvas->Rect(0.0f, 0.0f, kPanelW, height, kPanelBg);
-  canvas->Rect(0.0f, 0.0f, kPanelW, kHeaderH, kHeaderBg);
-  canvas->Rect(0.0f, kHeaderH - 2.0f, kPanelW, 2.0f, kAccent);
-  canvas->Rect(0.0f, 0.0f, kPanelW, 1.5f, kBorder);
-  canvas->Rect(0.0f, height - 1.5f, kPanelW, 1.5f, kBorder);
-  canvas->Rect(0.0f, 0.0f, 1.5f, height, kBorder);
-  canvas->Rect(kPanelW - 1.5f, 0.0f, 1.5f, height, kBorder);
-  canvas->Text("FORMULA GTA", kLeft, 14.0f, 32.0f, kText, 0, true);
-  char corner[48];
-  std::snprintf(corner, sizeof(corner), "v%s", version);
-  canvas->Text(corner, kRight, 14.0f, 17.0f, kMuted, 2, false);
-  // Its notice asks for this where the player sees it.
-  canvas->Text("worldsmith by worldsmithh", kRight, 38.0f, 14.0f, kMuted, 2,
-               false);
+  DrawPanel(height, version, canvas);
   if (!screen.course.empty()) {
     canvas->Text(screen.course.c_str(), kLeft, 82.0f, 17.0f, kAccent, 0, false);
   }
@@ -437,6 +447,58 @@ void Draw(const Screen& screen, const char* version, Canvas* canvas) {
     canvas->Text(screen.status.c_str(), kLeft, foot + 40.0f, 17.0f,
                  screen.status_is_error ? kBad : kAccent, 0, false);
   }
+}
+
+float CrashPanelHeight() {
+  return kCrashFirst + kCrashRowH * kCrashChoiceCount + 14.0f + kFootH;
+}
+
+int CrashChoiceAt(float x, float y) {
+  if (x < 14.0f || x > kPanelW - 14.0f || y < kCrashFirst) return -1;
+  const int choice = static_cast<int>((y - kCrashFirst) / kCrashRowH);
+  return choice < kCrashChoiceCount ? choice : -1;
+}
+
+void DrawCrash(const CrashScreen& screen, const char* version, Canvas* canvas) {
+  const float height = CrashPanelHeight();
+  DrawPanel(height, version, canvas);
+  canvas->Text("The game crashed last time", kLeft, 88.0f, 26.0f, kText, 0,
+               true);
+  canvas->Text(screen.what.c_str(), kLeft, 128.0f, 17.0f, kMuted, 0, false);
+  canvas->Text(("in " + screen.where).c_str(), kLeft, 150.0f, 17.0f, kMuted, 0,
+               false);
+  canvas->Text(screen.ours
+                   ? "The mod was involved, so a report would help us fix it."
+                   : "It was not in the mod's own code, but the mod may still be the cause.",
+               kLeft, 184.0f, 18.0f, screen.ours ? kAccent : kText, 0, false);
+  const char* const lines[] = {
+      "Reporting opens a form on GitHub in your browser, already filled in, and the",
+      "folder with the crash file. Drag that file into the form and submit it there.",
+      "You need a GitHub account, and anyone can read what you submit.",
+      "The mod itself sends nothing."};
+  float y = 214.0f;
+  for (const char* const line : lines) {
+    canvas->Text(line, kLeft, y, 17.0f, kMuted, 0, false);
+    y += 23.0f;
+  }
+  for (int choice = 0; choice < kCrashChoiceCount; ++choice) {
+    const float top = kCrashFirst + kCrashRowH * static_cast<float>(choice);
+    if (choice == screen.selected) {
+      canvas->Rect(14.0f, top + 2.0f, kPanelW - 28.0f, kCrashRowH - 4.0f,
+                   kSelected);
+    }
+    canvas->Text(kCrashChoices[choice], kLeft, top + 8.0f, 24.0f, kText, 0,
+                 false);
+  }
+  const float foot = height - kFootH;
+  canvas->Rect(kLeft, foot, kRight - kLeft, 1.0f, kBorder);
+  canvas->Text("Arrow keys or mouse      Enter  Choose      Esc  Not now", kLeft,
+               foot + 10.0f, 16.0f, kMuted, 0, false);
+  const std::string file =
+      screen.file.empty() ? "" : "Saved in race_ai\\reports: " + screen.file;
+  canvas->Text(screen.status.empty() ? file.c_str() : screen.status.c_str(),
+               kLeft, foot + 40.0f, 17.0f,
+               screen.status_is_error ? kBad : kAccent, 0, false);
 }
 
 }  // namespace race_ai::menu

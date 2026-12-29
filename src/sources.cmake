@@ -35,6 +35,8 @@ set(race_ai_probe_core_sources
   probe/src/script_registry.cpp
 )
 set(race_ai_probe_sources
+  probe/src/crash_log.cpp
+  probe/src/crash_report.cpp
   probe/src/ingame_menu.cpp
   probe/src/inline_detour.cpp
   probe/src/interpreter_tap.cpp

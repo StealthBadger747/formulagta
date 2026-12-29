@@ -1,4 +1,5 @@
 #include "inline_detour.hpp"
+#include "gateway_unwind.hpp"
 #include "thread_pause.hpp"
 
 #include <windows.h>
@@ -109,7 +110,8 @@ std::vector<std::uint8_t> MakeGateway(const InlineDetour* owner,
                                                          const void*) noexcept,
                                       void* site, std::size_t patch_length,
                                       const std::uint8_t* prologue,
-                                      std::size_t prologue_size) {
+                                      std::size_t prologue_size,
+                                      std::size_t* covered) {
   std::vector<std::uint8_t> code;
   code.reserve(256 + prologue_size);
   code.push_back(0x9c);  // pushfq
@@ -149,6 +151,7 @@ std::vector<std::uint8_t> MakeGateway(const InlineDetour* owner,
     const std::uint8_t pops[] = {0x5f, 0x5e, 0x5d, 0x5b, 0x5a, 0x59, 0x58, 0x9d};
     code.insert(code.end(), std::begin(pops), std::end(pops));
   };
+  *covered = code.size();
   append_restore();
   code.insert(code.end(), prologue, prologue + prologue_size);
   const std::uint64_t resume = AddressOf(site) + patch_length;
@@ -249,9 +252,11 @@ bool InlineDetour::Install(void* site, const std::uint8_t* expected,
     error->assign(wide_error.begin(), wide_error.end());
     return false;
   }
-  const std::vector<std::uint8_t> gateway = MakeGateway(
-      this, &InlineDetour::Gateway, site, patch_size, expected, patch_size);
-  if (gateway.size() > kGatewaySize ||
+  std::size_t covered = 0;
+  const std::vector<std::uint8_t> gateway =
+      MakeGateway(this, &InlineDetour::Gateway, site, patch_size, expected,
+                  patch_size, &covered);
+  if (gateway.size() > kUnwindEntryAt ||
       std::llabs(static_cast<long long>(AddressOf(gateway_) - site_address)) >= INT32_MAX) {
     VirtualFree(gateway_, 0, MEM_RELEASE);
     gateway_ = nullptr;
@@ -259,6 +264,8 @@ bool InlineDetour::Install(void* site, const std::uint8_t* expected,
     return false;
   }
   std::memcpy(gateway_, gateway.data(), gateway.size());
+  WriteUnwind(static_cast<std::uint8_t*>(gateway_), AddressOf(gateway_), 0,
+              0x88, covered, nullptr);
   DWORD old_gateway_protect = 0;
   if (VirtualProtect(gateway_, kGatewaySize, PAGE_EXECUTE_READ,
                      &old_gateway_protect) == FALSE) {
@@ -302,6 +309,7 @@ bool InlineDetour::Install(void* site, const std::uint8_t* expected,
     return false;
   }
   installed_.store(true, std::memory_order_release);
+  AddUnwind(gateway_, AddressOf(gateway_));
   return true;
 }
 
@@ -341,6 +349,7 @@ bool InlineDetour::Restore(std::string* error) {
     Sleep(1);
   }
   if (in_flight() == 0) {
+    RemoveUnwind(gateway_);
     VirtualFree(gateway_, 0, MEM_RELEASE);
     gateway_ = nullptr;
   }

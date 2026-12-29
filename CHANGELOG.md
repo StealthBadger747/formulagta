@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- When the game crashes, the mod writes down what happened and where. At the next start it packs that into one zip and asks
+  whether you want to report it, which opens a filled-in form on GitHub in your browser. The mod itself still sends nothing.
+- When something goes wrong inside a function the mod has hooked, the game's own error handling gets to deal with it again.
+  Before, the game could close although it would have coped.
+
 ## 1.0.0-rc.1
 
 The first public version, a release candidate for 1.0.

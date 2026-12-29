@@ -2,6 +2,7 @@
 #include "ingame_menu.hpp"
 #include "interpreter_tap.hpp"
 #include "hook_sites.hpp"
+#include "crash_log.hpp"
 #include "problem_report.hpp"
 
 #include "race_ai/probe/build_identity.hpp"
@@ -5871,14 +5872,18 @@ DWORD WINAPI WorkerMain(void*) {
   const std::wstring module_directory = ModuleDirectory();
   const std::wstring data_directory = module_directory + L"\\race_ai";
   CreateDirectoryW(data_directory.c_str(), nullptr);
-  // The game was closed while recording for a report: that is packed now.
-  const bool report_left = race_ai::report::KeepUnfinished(data_directory);
+  // The game crashed, or was closed while recording for a report: that is
+  // packed now.
+  race_ai::report::Unfinished report_left =
+      race_ai::report::KeepUnfinished(data_directory);
   LogFile log;
   if (!log.Open(data_directory + L"\\probe.log")) {
     CloseHandle(g_worker);
     g_worker = nullptr;
     return 1;
   }
+  const bool crash_log_ok = race_ai::crash::Install(data_directory, g_module,
+                                                    RACE_AI_PROBE_VERSION);
   const std::wstring track_guide_path =
       data_directory + L"\\track_guide.json";
   bool keep_logs = false;
@@ -5897,6 +5902,8 @@ DWORD WINAPI WorkerMain(void*) {
     if (!keep_logs) log.EndAfter(kShortLogLines);
     log.Line(logs ? "engine_logs enabled=true" : "engine_logs enabled=false");
     log.Line(keep_logs ? "race_logs enabled=true" : "race_logs enabled=false");
+    log.Line(crash_log_ok ? "crash_log enabled=true" : "crash_log enabled=false");
+    if (!report_left.crash.empty()) log.Line("crash_last_time=true");
   }
   const bool engine_logs = g_engine_logs.load(std::memory_order_relaxed);
   LogFile config_log;
@@ -6444,7 +6451,7 @@ DWORD WINAPI WorkerMain(void*) {
   std::unique_ptr<ReportRecording> report;
   race_ai::report::Packer report_packer;
   bool report_full = false;
-  if (report_left) {
+  if (report_left.any) {
     report_packer.Start(data_directory, RACE_AI_PROBE_VERSION, ReportStamp());
   }
   std::vector<FeedEvent> feed(RaceFeed::kCapacity);
@@ -6482,6 +6489,7 @@ DWORD WINAPI WorkerMain(void*) {
   bool overlay_script_running_logged = false;
   bool overlay_open_last = false;
   while (!StopRequested(stop_path)) {
+    race_ai::crash::StayFirst();
     const bool deep_requested =
         FileExists(data_directory + L"\\diagnostics.flag");
     if (g_deep_diagnostics.exchange(deep_requested,
@@ -6610,7 +6618,17 @@ DWORD WINAPI WorkerMain(void*) {
                     static_cast<unsigned long long>(packed.bytes),
                     packed.name.c_str());
       log.Line(packed_line);
-      if (!g_ingame_menu.report_wanted()) {
+      if (!report_left.crash.empty()) {
+        if (!FileExists(data_directory + L"\\" +
+                        IngameMenuRuntime::kDoNotAsk)) {
+          g_ingame_menu.AskAboutCrash(
+              report_left.crash,
+              packed.made ? std::filesystem::path(data_directory) / L"reports" /
+                                packed.name
+                          : std::filesystem::path());
+        }
+        report_left.crash.clear();
+      } else if (!g_ingame_menu.report_wanted()) {
         g_ingame_menu.SetReportStatus(
             packed.made ? (report_full ? "Full. " : "") + ("Saved in race_ai\\reports: " + packed.name)
                         : "Could not save the report. Is the disk full?",
@@ -6681,6 +6699,7 @@ DWORD WINAPI WorkerMain(void*) {
       next_scan = GetTickCount64() + 2000;
       if (game_base != 0) {
         g_game_base.store(game_base, std::memory_order_release);
+        race_ai::crash::SetGameKnown(true);
         std::uint8_t lookup[sizeof(hook_sites::kPhysicsPartLookup)] = {};
         const bool physics_records =
             ReadProcessBlock(game_base + hook_sites::kPhysicsPartLookupRva,
@@ -7528,6 +7547,7 @@ DWORD WINAPI WorkerMain(void*) {
         report->cars.Write(feed.data(), count * sizeof(FeedEvent));
       }
       g_ingame_menu.SetCourseStatus(director->status());
+      race_ai::crash::SetRace(director->status());
     }
     if (keep_logs && hook_ok && now >= next_snapshot) {
       LogSnapshot(&log);
@@ -8072,6 +8092,7 @@ DWORD WINAPI WorkerMain(void*) {
   } else {
     log.Line("shutdown_clean=true");
   }
+  race_ai::crash::Uninstall();
   CloseHandle(g_worker);
   g_worker = nullptr;
   return restored ? 0 : 2;

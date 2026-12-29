@@ -164,8 +164,13 @@ These have a practised line:
 
 ## Something wrong?
 
-[Open an issue](https://github.com/pancakeofwallst/formulagta/issues/new/choose) and say which launcher, which race and which car. A
-recording helps most:
+**If the game crashed,** start it again. The mod asks whether you want to report it. If you do, it opens a filled-in form on
+GitHub in your browser and the folder with the crash file: drag the file into the form, say what you were doing, and submit
+it. If nothing asks, the newest `formula-gta-crash` zip in `race_ai/reports` is the file to attach. Some crashes leave none,
+for example when Windows or another program closes the game.
+
+**For anything else,** [open an issue](https://github.com/pancakeofwallst/formulagta/issues/new/choose) and say which launcher,
+which race and which car. A recording helps most:
 
 1. Press **F12** and switch on **Record for a problem report**.
 2. Race until it happens, then switch it off again.
@@ -174,11 +179,15 @@ recording helps most:
 If the game closes while it records, the zip is made at the next start. If F12 does not work, attach `race_ai/probe.log` instead; it
 is written anew at each start, so copy it before you start the game again.
 
-**Your data:** the mod never goes online and sends nothing. It records races only while that switch is on: where the cars were and
-what their drivers did, with your settings for the mod. Your name, accounts, save and folder names are not in it.
+**Your data:** the mod never goes online and sends nothing. It only opens your browser when you choose to report a crash. It
+records races only while that switch is on: where the cars were and what their drivers did, with your settings for the mod.
+A crash file holds what crashed and where in which program file, what the processor was working with (its registers), your
+version of Windows, the file names of other mods beside this one, your settings for the mod and its start-up log, but no copy
+of the game's memory. Your name, accounts, save and folder names are in neither. What you submit on GitHub is public.
 
 | Problem | Try this |
 | --- | --- |
+| It should stop asking after crashes | Choose "Don't ask again". To be asked again, delete `no_crash_question.flag` in the folder `race_ai`. |
 | F12 does nothing | Check that `race_ai.dll` lies in the mods folder of the launcher you started, and that native mods are switched on. |
 | Opponents drive as they always did | Check that Better Drivers is on. On a new course they first have to learn the way, and dirt and motorcycle races stay with the game. |
 | Odd behaviour after an update | Close the game and delete `live_controls.json` and `car_grip.json` in the folder `race_ai`. Both are made again, with the settings back at their start. |
@@ -193,7 +202,11 @@ cmake --build build --config Release --parallel
 python tools/pack.py build/Release/race_ai.dll
 ```
 
-The zip for players ends up in `dist`. What changed in each version is in the [changelog](CHANGELOG.md).
+The zip for players ends up in `dist`, and beside it the `.pdb` that belongs to it. To see which function a place such as
+`race_ai.dll+0x1234` in a crash log is, put that version's `.pdb` beside its `race_ai.dll`, named `race_ai.pdb`, and run
+`llvm-symbolizer --obj=race_ai.dll --relative-address 0x1234`.
+
+What changed in each version is in the [changelog](CHANGELOG.md).
 
 ## Credits and licence
 

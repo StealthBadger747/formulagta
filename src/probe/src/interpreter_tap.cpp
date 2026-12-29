@@ -1,4 +1,5 @@
 #include "interpreter_tap.hpp"
+#include "gateway_unwind.hpp"
 #include "thread_pause.hpp"
 
 #include <windows.h>
@@ -33,9 +34,13 @@ void* AllocateGatewayNear(std::uint64_t target, std::wstring* error) {
   constexpr std::uint64_t kStep = 0x10000;
   constexpr std::uint64_t kMaxDistance = 0x70000000;
   const std::uint64_t origin = target & ~(kStep - 1);
-  for (std::uint64_t distance = kStep; distance < kMaxDistance; distance += kStep) {
-    const std::uint64_t candidates[2] = {origin + distance, origin - distance};
-    for (std::uint64_t candidate : candidates) {
+  // Above the game if at all possible: only there can Windows be told that the
+  // gateway belongs to the interpreter (WriteUnwind).
+  for (const bool above : {true, false}) {
+    for (std::uint64_t distance = kStep; distance < kMaxDistance;
+         distance += kStep) {
+      const std::uint64_t candidate =
+          above ? origin + distance : origin - distance;
       if (candidate < kStep ||
           std::llabs(static_cast<long long>(candidate - target)) >= INT32_MAX) {
         continue;
@@ -74,7 +79,8 @@ bool WriteCode(std::uint64_t address, const std::uint8_t* bytes, std::size_t len
 std::vector<std::uint8_t> MakeGateway(std::uint64_t site,
                                       const std::uint8_t* original,
                                       std::size_t original_size,
-                                      InterpreterTap::Callback callback) {
+                                      InterpreterTap::Callback callback,
+                                      std::size_t* covered) {
   std::vector<std::uint8_t> code;
   code.reserve(256);
   // Replay lea rcx,[rsp+a8]; vzeroupper; call r15. The real handler writes its
@@ -93,6 +99,8 @@ std::vector<std::uint8_t> MakeGateway(std::uint64_t site,
   Append(&code, {0x48, 0xb8});
   AppendU64(&code, AddressOf(callback));
   Append(&code, {0xff, 0xd0});
+  // One more, because the address that the call returns to counts as well.
+  *covered = code.size() + 1;
   for (int low = 0x5f; low >= 0x58; --low) {
     code.push_back(0x41);
     code.push_back(static_cast<std::uint8_t>(low));
@@ -145,9 +153,11 @@ bool InterpreterTap::Install(std::uint64_t interpreter_site,
     error->assign(wide_error.begin(), wide_error.end());
     return false;
   }
+  std::size_t covered = 0;
   const std::vector<std::uint8_t> gateway =
-      MakeGateway(interpreter_site, expected_site_bytes, expected_size, &InterpreterTap::Dispatch);
-  if (gateway.size() > kGatewaySize ||
+      MakeGateway(interpreter_site, expected_site_bytes, expected_size,
+                  &InterpreterTap::Dispatch, &covered);
+  if (gateway.size() > kUnwindEntryAt ||
       std::llabs(static_cast<long long>(AddressOf(gateway_) - interpreter_site)) >= INT32_MAX) {
     VirtualFree(gateway_, 0, MEM_RELEASE);
     gateway_ = nullptr;
@@ -155,6 +165,17 @@ bool InterpreterTap::Install(std::uint64_t interpreter_site,
     return false;
   }
   std::memcpy(gateway_, gateway.data(), gateway.size());
+  DWORD64 base = 0;
+  const RUNTIME_FUNCTION* const interpreter =
+      RtlLookupFunctionEntry(interpreter_site, &base, nullptr);
+  // The lowest bit means that the entry only points to another one.
+  const bool unwinds = interpreter != nullptr && base < AddressOf(gateway_) &&
+                       AddressOf(gateway_) - base < 0xffff0000ull &&
+                       (interpreter->UnwindData & 1u) == 0;
+  if (unwinds) {
+    WriteUnwind(static_cast<std::uint8_t*>(gateway_), base, expected_size, 0,
+                covered, interpreter);
+  }
   DWORD old_gateway_protect = 0;
   if (VirtualProtect(gateway_, kGatewaySize, PAGE_EXECUTE_READ,
                      &old_gateway_protect) == FALSE) {
@@ -196,6 +217,7 @@ bool InterpreterTap::Install(std::uint64_t interpreter_site,
     return false;
   }
   installed_.store(true, std::memory_order_release);
+  if (unwinds) AddUnwind(gateway_, base);
   return true;
 }
 
@@ -234,6 +256,7 @@ bool InterpreterTap::Restore(std::string* error) {
     Sleep(1);
   }
   if (in_flight() == 0) {
+    RemoveUnwind(gateway_);
     VirtualFree(gateway_, 0, MEM_RELEASE);
     gateway_ = nullptr;
   }
