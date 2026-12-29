@@ -957,6 +957,9 @@ class TrackGuideRuntime final {
       options.most_loss = tuning.fun_most_loss;
       options.spacing_sec = tuning.fun_spacing_sec;
       options.yield_sec = tuning.fun_yield_sec;
+      options.close_share = tuning.fun_close_share;
+      options.close_sec = tuning.fun_close_sec;
+      options.full_from_sec = tuning.fun_full_from_sec;
       options.release_sec = tuning.fun_release_sec;
       // Only where skill is the pace and nothing else; anywhere else a driver
       // who waits would also handle his car worse.

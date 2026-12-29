@@ -2556,6 +2556,9 @@ TrackGuideConfig TrackGuideConfigFromJson(const JsonValue& value,
   ReadTuningNumber(value, "funMostLoss", 0.0, 0.2, &base.fun_most_loss);
   ReadTuningNumber(value, "funSpacingSec", 0.0, 5.0, &base.fun_spacing_sec);
   ReadTuningNumber(value, "funYieldSec", 0.0, 3.0, &base.fun_yield_sec);
+  ReadTuningNumber(value, "funCloseShare", 0.0, 1.0, &base.fun_close_share);
+  ReadTuningNumber(value, "funCloseSec", 0.0, 10.0, &base.fun_close_sec);
+  ReadTuningNumber(value, "funFullFromSec", 0.0, 30.0, &base.fun_full_from_sec);
   ReadTuningNumber(value, "funReleaseSec", 1.0, 120.0, &base.fun_release_sec);
   ReadTuningNumber(value, "laneErrorGain", 0.0, 2.0, &base.lane_error_gain);
   ReadTuningNumber(value, "cornerAimShare", 0.0, 1.0, &base.corner_aim_share);

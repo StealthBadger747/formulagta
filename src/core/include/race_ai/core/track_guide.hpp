@@ -379,6 +379,9 @@ struct TrackGuideConfig {
   double fun_most_loss = 0.10;
   double fun_spacing_sec = 0.8;
   double fun_yield_sec = 0.6;
+  double fun_close_share = 0.5;
+  double fun_close_sec = 1.0;
+  double fun_full_from_sec = 3.0;
   double fun_release_sec = 25.0;
   // Where our drivers do not race: how far the game's own ones are held to the
   // speed at which they can still fall in behind a car ahead, 0 to 1. Only ever

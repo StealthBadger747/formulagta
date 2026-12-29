@@ -125,7 +125,7 @@ double FunMode::See(std::uint64_t id, double s, double now_sec, bool together,
   }
   const double most = std::clamp(options.most_loss, 0.0, 1.0);
   if (!on || !(most > 0.0)) {
-    car->held = car->loss = 0.0;
+    car->held = car->loss = car->passed_at = 0.0;
     return 0.0;
   }
   const bool waiting = car->placed && !together && car->gap_sec > 0.0 &&
@@ -141,15 +141,22 @@ double FunMode::See(std::uint64_t id, double s, double now_sec, bool together,
     }
     const double too_far =
         car->gap_sec - options.spacing_sec * between + options.yield_sec;
+    const double close = std::clamp(options.close_share, 0.0, 1.0);
+    const double away =
+        std::clamp((car->gap_sec - options.close_sec) /
+                       std::max(0.1, options.full_from_sec - options.close_sec),
+                   0.0, 1.0);
+    const double here = most * (close + (1.0 - close) * away);
     car->held =
-        std::clamp(car->held + kLossPerGapSec * too_far * dt, 0.0, most);
+        std::clamp(car->held + kLossPerGapSec * too_far * dt, 0.0, here);
     const double wanted =
-        std::clamp(car->held + kLossPerGap * too_far, 0.0, most);
+        std::clamp(car->held + kLossPerGap * too_far, 0.0, here);
     car->loss +=
         std::clamp(wanted - car->loss, -kChangePerSec * dt, kChangePerSec * dt);
+    car->passed_at = car->loss;
   } else {
     car->loss = std::max(
-        0.0, car->loss - most / std::max(0.1, options.release_sec) * dt);
+        0.0, car->loss - car->passed_at / std::max(0.1, options.release_sec) * dt);
     // Should he get past again, he goes on from here.
     car->held = std::min(car->held, car->loss);
   }

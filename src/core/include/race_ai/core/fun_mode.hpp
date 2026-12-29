@@ -18,8 +18,16 @@ struct FunModeOptions {
   // How far behind the player the first one would settle. Above 0 he can be
   // passed and not only caught.
   double yield_sec = 0.6;
-  // Once the player is past, a driver who gave away the most takes this long to
-  // be back at his own pace. At once, and he is past again in the next corner.
+  // Right behind a driver who gives away the most, the player sees him brake far
+  // too early. So within close_sec of the player he gives away no more than this
+  // share of the most, from full_from_sec on up to all of it, and in between
+  // something in between.
+  double close_share = 0.5;
+  double close_sec = 1.0;
+  double full_from_sec = 3.0;
+  // Once the player is past, a driver takes this long to be back at his own
+  // pace, however much he gave away. At once, and he is past again in the next
+  // corner.
   double release_sec = 25.0;
 };
 
@@ -71,6 +79,7 @@ class FunMode {
     bool placed = false;  // The gap is known.
     double held = 0.0;    // What the gap has built up so far.
     double loss = 0.0;
+    double passed_at = 0.0;  // His loss when he last waited.
   };
 
   // How long the course's plan takes to get here from its start.
