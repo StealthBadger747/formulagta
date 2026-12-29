@@ -11,6 +11,7 @@
 #include "race_ai/core/car_grip.hpp"
 #include "race_ai/core/config.hpp"
 #include "race_ai/core/driver_policy.hpp"
+#include "race_ai/core/fun_mode.hpp"
 #include "race_ai/core/gearbox.hpp"
 #include "race_ai/core/gellhorn_track.hpp"
 #include "race_ai/core/live_menu.hpp"
@@ -416,6 +417,9 @@ struct TrackGuideDecision {
   bool full_speed_control = false;
   // The human player's car was within 50 m and counted as traffic.
   bool player_near = false;
+  // Fun mode: how far ahead of the player he is, and the lap time he gives away.
+  double fun_gap_sec = 0.0;
+  double fun_loss = 0.0;
   std::uint8_t variant = 0;
   race_ai::core::PlannedPathPoint point_a;
   race_ai::core::PlannedPathPoint point_b;
@@ -494,6 +498,8 @@ struct TrackGuideSnapshot {
   double object_lane_m = 0.0;
   double object_along_mps = 0.0;
   double object_shift_m = 0.0;
+  double fun_gap_sec = 0.0;
+  double fun_loss = 0.0;
   std::uint8_t flags = 0;
   std::uint8_t mistake = 0;
   std::uint8_t variant = 0;
@@ -516,6 +522,9 @@ class TrackGuideRuntime final {
   // how long a car has to stay on the player's to be it at any other time.
   static constexpr double kHandOverSec = 3.0;
   static constexpr double kOnPlayerSec = 1.0;
+  // Fun mode leaves the field alone for this long after the formation: it is
+  // still in one place, and everybody is fighting for the first corner.
+  static constexpr double kFunFromSec = 10.0;
   // Another car's slowing is read from its already smoothed speed.
   static constexpr double kSlowingFilterSec = 0.3;
 
@@ -565,6 +574,7 @@ class TrackGuideRuntime final {
       const double now_sec = static_cast<double>(GetTickCount64()) * 0.001;
       mixed_grid_.NewRace(now_sec);
       trial_grid_.NewRace(now_sec);
+      fun_mode_.NewRace();
       first_plan_ = static_cast<std::size_t>(now_sec);
     }
     if (path != nullptr) {
@@ -871,7 +881,6 @@ class TrackGuideRuntime final {
       found->line = line;
       input.dt_sec = 0.0;
     }
-    input.skill = policy_.skill;
     input.aggression = policy_.aggression;
     input.has_native_targets = has_native_targets;
     input.native_a_x = native_a_x;
@@ -938,7 +947,29 @@ class TrackGuideRuntime final {
       gap -= length * std::round(gap / length);
       player_near = std::abs(gap) < 50.0;
       ++traffic_count;
+      fun_mode_.SeePlayer(player_s_, static_cast<double>(qpc) / tsc_hz);
     }
+    double fun_loss = 0.0;
+    if (!players_car && found->last_active) {
+      const race_ai::core::TrackGuideConfig& tuning =
+          variants_[found->variant % variants_.size()].config;
+      race_ai::core::FunModeOptions options;
+      options.most_loss = tuning.fun_most_loss;
+      options.spacing_sec = tuning.fun_spacing_sec;
+      options.yield_sec = tuning.fun_yield_sec;
+      options.release_sec = tuning.fun_release_sec;
+      // Only where skill is the pace and nothing else; anywhere else a driver
+      // who waits would also handle his car worse.
+      fun_loss = fun_mode_.See(
+          canonical_vehicle != 0 ? canonical_vehicle : target,
+          found->last_decision.s, static_cast<double>(qpc) / tsc_hz,
+          found->formation_elapsed_sec < formation_sec_ + kFunFromSec,
+          !game_driven && tuning.skill_is_pace &&
+              race_ai::core::FunModeCounts(policy_),
+          options);
+    }
+    input.skill = race_ai::core::SkillWithLoss(policy_.skill, fun_loss);
+    input.holding_back = fun_loss > 0.0;
     input.traffic = traffic.data();
     input.traffic_count = traffic_count;
     std::array<race_ai::core::RoadObject, 256> objects;
@@ -1043,6 +1074,9 @@ class TrackGuideRuntime final {
     }
     decision->full_speed_control = output.full_speed_control;
     decision->player_near = player_near;
+    decision->fun_loss = fun_loss;
+    decision->fun_gap_sec = fun_mode_.GapSec(
+        canonical_vehicle != 0 ? canonical_vehicle : target);
     decision->variant = found->variant;
     decision->point_a = output.point_a;
     decision->point_b = output.point_b;
@@ -1315,6 +1349,8 @@ class TrackGuideRuntime final {
         snapshot.object_lane_m = slot.last_decision.object_lane_m;
         snapshot.object_along_mps = slot.last_decision.object_along_mps;
         snapshot.object_shift_m = slot.last_decision.object_shift_m;
+        snapshot.fun_gap_sec = slot.last_decision.fun_gap_sec;
+        snapshot.fun_loss = slot.last_decision.fun_loss;
         snapshot.point_a_x = slot.last_decision.point_a.x;
         snapshot.point_a_y = slot.last_decision.point_a.y;
         snapshot.point_b_x = slot.last_decision.point_b.x;
@@ -1350,6 +1386,7 @@ class TrackGuideRuntime final {
     constexpr double kMarginM = 300.0;
     path_ = path;
     road_users_.SetPath(path);
+    fun_mode_.SetCourse(path);
     player_on_track_ = false;
     minimum_x_ = minimum_y_ = 1.0e12;
     maximum_x_ = maximum_y_ = -1.0e12;
@@ -1512,6 +1549,7 @@ class TrackGuideRuntime final {
   race_ai::core::CarGripBook grip_book_;
   std::atomic<double> road_wetness_{0.0};
   race_ai::core::RoadUsers road_users_;
+  race_ai::core::FunMode fun_mode_;
   Sight sight_;
   double last_look_sec_ = 0.0;
   // The vehicle the player was last seen in.
@@ -5776,6 +5814,7 @@ void SyncMenuSnapshot(const std::optional<LiveMenuConfig>& overlay,
   snapshot.enabled = config.enabled;
   snapshot.skill = config.skill;
   snapshot.extra_speed = config.extra_speed;
+  snapshot.fun_mode = config.fun_mode;
   snapshot.aggression = config.aggression;
   snapshot.native_catchup_disabled = native_catchup_disabled;
   g_ingame_menu.SetSnapshot(snapshot);
@@ -6128,6 +6167,9 @@ DWORD WINAPI WorkerMain(void*) {
     race_ai::core::ApplyLiveMenuConfig(*menu_overlay, &policy_config,
                                        &policy_catchup_disabled);
   }
+  if (race_ai::core::FunModeCounts(policy_config)) {
+    policy_catchup_disabled = true;
+  }
   bool policy_loaded = base_policy_loaded || menu_overlay.has_value();
   const bool policy_storage_ok =
       policy_loaded && g_driver_skill.Configure(policy_config, policy_seed);
@@ -6258,13 +6300,16 @@ DWORD WINAPI WorkerMain(void*) {
   if (policy_loaded) {
     g_config_catchup_disabled.store(policy_catchup_disabled,
                                     std::memory_order_release);
-    SyncMenuSnapshot(menu_overlay, policy_config, policy_catchup_disabled);
+    // As the files have it, not as fun mode wants it: the screen saves what it
+    // is given here.
+    SyncMenuSnapshot(menu_overlay, policy_config, base_catchup_disabled);
   }
   LiveMenuConfig menu_defaults;
   if (base_policy_loaded) {
     menu_defaults.enabled = base_policy_config.enabled;
     menu_defaults.skill = base_policy_config.skill;
     menu_defaults.extra_speed = base_policy_config.extra_speed;
+    menu_defaults.fun_mode = base_policy_config.fun_mode;
     menu_defaults.aggression = base_policy_config.aggression;
     menu_defaults.native_catchup_disabled = base_catchup_disabled;
   }
@@ -7107,11 +7152,12 @@ DWORD WINAPI WorkerMain(void*) {
               std::snprintf(
                   line, sizeof(line),
                   "live_menu_applied enabled=%s skill=%.4f aggression=%.4f "
-                  "native_catchup_disabled=%s verstappen=%s",
+                  "native_catchup_disabled=%s verstappen=%s fun_mode=%s",
                   parsed.config.enabled ? "true" : "false",
                   parsed.config.skill, parsed.config.aggression,
                   parsed.config.native_catchup_disabled ? "true" : "false",
-                  parsed.config.extra_speed ? "true" : "false");
+                  parsed.config.extra_speed ? "true" : "false",
+                  parsed.config.fun_mode ? "true" : "false");
               log.Line(line);
             } else if (parsed.status == LiveMenuParseStatus::kMissing) {
               if (menu_overlay.has_value()) {
@@ -7156,6 +7202,7 @@ DWORD WINAPI WorkerMain(void*) {
           race_ai::core::ApplyLiveMenuConfig(*menu_overlay, &candidate,
                                              &candidate_disable);
         }
+        if (race_ai::core::FunModeCounts(candidate)) candidate_disable = true;
         const bool has_policy =
             base_policy_loaded || menu_overlay.has_value();
         const bool driver_update_ok =
@@ -7175,7 +7222,7 @@ DWORD WINAPI WorkerMain(void*) {
           policy_loaded = true;
           g_config_catchup_disabled.store(candidate_disable,
                                           std::memory_order_release);
-          SyncMenuSnapshot(menu_overlay, policy_config, candidate_disable);
+          SyncMenuSnapshot(menu_overlay, policy_config, base_catchup_disabled);
           const bool policy_source_changed = base_changed || menu_changed;
           const char* source = !policy_source_changed
                                    ? "track_guide.json"
@@ -7328,7 +7375,10 @@ DWORD WINAPI WorkerMain(void*) {
           (policy_loaded && policy_config.enabled
                ? race_ai::core::kFeedControllerOn
                : 0u) |
-          (policy_catchup_disabled ? race_ai::core::kFeedCatchUpOff : 0u);
+          (policy_catchup_disabled ? race_ai::core::kFeedCatchUpOff : 0u) |
+          (race_ai::core::FunModeCounts(policy_config)
+               ? race_ai::core::kFeedFunMode
+               : 0u);
       const bool extra_speed = race_ai::core::ExtraSpeedCounts(
           policy_config.skill, policy_config.extra_speed);
       if (settings != feed_settings || extra_speed != feed_settings_extra ||
@@ -7609,6 +7659,12 @@ DWORD WINAPI WorkerMain(void*) {
                           " object=%.1f,%.2f,%.1f shift=%.2f",
                           snapshot.object_front_m, snapshot.object_lane_m,
                           snapshot.object_along_mps, snapshot.object_shift_m);
+          }
+          if (snapshot.fun_loss > 0.0) {
+            const std::size_t used = std::strlen(line);
+            std::snprintf(line + used, sizeof(line) - used,
+                          " fun_gap=%.2f fun_loss=%.4f", snapshot.fun_gap_sec,
+                          snapshot.fun_loss);
           }
           if (track_guide_log_ok) track_guide_log.Line(line);
           if (report != nullptr) report->guide.Line(line);

@@ -375,6 +375,11 @@ struct TrackGuideConfig {
   bool speed_help_half_test = false;
   // Write down every racing car's gearbox, twenty times a second.
   bool record_gearbox = false;
+  // Fun mode's own settings (FunModeOptions).
+  double fun_most_loss = 0.10;
+  double fun_spacing_sec = 0.8;
+  double fun_yield_sec = 0.6;
+  double fun_release_sec = 25.0;
   // Where our drivers do not race: how far the game's own ones are held to the
   // speed at which they can still fall in behind a car ahead, 0 to 1. Only ever
   // lowers the speed the game asks them for (RoadManners).
@@ -502,6 +507,9 @@ struct TrackGuideInput {
   double road_wetness = 0.0;
   // The rolling start is still in formation.
   bool in_formation = false;
+  // He is slower than his difficulty for the player's sake (FunMode). `skill`
+  // has it in already; this keeps his corners out of what is learned of the car.
+  bool holding_back = false;
   // Where the car points, or zero when unknown. Only used to tell two passes of
   // the same street apart.
   double heading_x = 0.0;

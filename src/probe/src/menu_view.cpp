@@ -51,6 +51,7 @@ constexpr RowInfo kRows[kRowCount] = {
     {"Disable catch-up (rubber banding)", Kind::kSwitch, 60.0f},
     {"Better Drivers", Kind::kSwitch, 60.0f},
     {"Verstappen mode", Kind::kSwitch, 60.0f},
+    {"Fun mode", Kind::kSwitch, 60.0f},
     {"Difficulty", Kind::kLevels, 60.0f},
     {"Fine-tune", Kind::kFold, 50.0f},
     {"Pace", Kind::kSlider, 72.0f},
@@ -73,6 +74,7 @@ void SetSlider(int row, double value, core::LiveMenuConfig* state) {
 bool* SwitchOf(int row, core::LiveMenuConfig* state) {
   return row == kRowCatchup  ? &state->native_catchup_disabled
          : row == kRowPolicy ? &state->enabled
+         : row == kRowFun    ? &state->fun_mode
                              : &state->extra_speed;
 }
 
@@ -88,6 +90,10 @@ using RowText = std::array<std::string, kAboutLines>;
 
 RowText DescribeRow(int row, const core::LiveMenuConfig& state, bool recording) {
   if (!RowWorks(state, row)) {
+    if (row == kRowCatchup) {
+      return {"Fun mode is on, and it keeps the game's own catch-up off.",
+              "Your own choice is back when you switch the mode off."};
+    }
     if (!state.enabled) {
       return {"Turn Better Drivers on first.", "Until then the game drives your opponents, as without the mod."};
     }
@@ -109,6 +115,11 @@ RowText DescribeRow(int row, const core::LiveMenuConfig& state, bool recording) 
           "machinery, most people will either lose or have to cheat to win. Right now it",
           "cheats slightly to get 3% more top speed and 15% more acceleration on the straights,",
           "but just imagine Max is using the flexi-wing before it got banned. Good luck!"};
+    case kRowFun:
+      return {"For close races. Drivers ahead of you wait: they brake earlier and corner slower",
+              "until you catch them. Those behind race as the difficulty says, and nobody gets",
+              "extra speed or grip. Drivers you pass get back up to speed bit by bit.",
+              "It works best with opponents about as fast as you."};
     case kRowDifficulty:
     case kRowPace:
       if (loss < 0.005) {
@@ -176,8 +187,9 @@ void DrawArrow(float x, float y, bool open, std::uint32_t colour,
 }  // namespace
 
 bool RowWorks(const core::LiveMenuConfig& state, int row) {
+  if (row == kRowCatchup) return !core::FunModeCounts(state);
   if (row == kRowVerstappen || row == kRowAggression) return state.enabled;
-  if (row == kRowDifficulty || row == kRowPace) {
+  if (row == kRowDifficulty || row == kRowPace || row == kRowFun) {
     return state.enabled && !state.extra_speed;
   }
   return true;
@@ -339,7 +351,8 @@ void Draw(const Screen& screen, const char* version, Canvas* canvas) {
     switch (kind) {
       case Kind::kSwitch: {
         core::LiveMenuConfig copy = state;
-        const bool on = *SwitchOf(row, &copy);
+        const bool on = *SwitchOf(row, &copy) ||
+                        (row == kRowCatchup && core::FunModeCounts(state));
         const std::uint32_t colour = !works ? kDead
                                      : !on  ? kOff
                                      : row == kRowVerstappen ? kAccent
@@ -420,7 +433,10 @@ void Draw(const Screen& screen, const char* version, Canvas* canvas) {
     const auto at = static_cast<std::size_t>(line);
     canvas->Text(about[at].c_str(), kLeft,
                  bottom + 25.0f * static_cast<float>(line), 18.0f,
-                 line == 0 || screen.selected == kRowVerstappen ? kText : kMuted,
+                 line == 0 || screen.selected == kRowVerstappen ||
+                         screen.selected == kRowFun
+                     ? kText
+                     : kMuted,
                  0, false);
   }
   const float foot = height - kFootH;

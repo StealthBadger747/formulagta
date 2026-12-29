@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fun mode, off unless you switch it on: drivers ahead of you ease off until you catch them, and those behind keep the pace of
+  the difficulty. Nobody gets extra speed or grip. Races driven with it are left out when the mod judges whether its drivers
+  are quick enough on a course it learned, and eased corners are left out of what it learns about a car's grip.
+
 ## 1.0.0-rc.1
 
 The first public version, a release candidate for 1.0.
