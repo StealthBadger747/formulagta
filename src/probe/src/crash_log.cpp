@@ -442,6 +442,15 @@ void Close(HANDLE* handle) {
   *handle = nullptr;
 }
 
+void CloseFile() {
+  if (g_file == INVALID_HANDLE_VALUE) return;
+  LARGE_INTEGER size{};
+  const bool empty = GetFileSizeEx(g_file, &size) != FALSE && size.QuadPart == 0;
+  CloseHandle(g_file);
+  g_file = INVALID_HANDLE_VALUE;
+  if (empty) DeleteFileW(g_path.c_str());
+}
+
 }  // namespace
 
 bool Install(const std::filesystem::path& folder, HMODULE module,
@@ -520,14 +529,10 @@ void Uninstall() noexcept {
   Close(&g_asked);
   Close(&g_written);
   Close(&g_quit);
-  if (g_file != INVALID_HANDLE_VALUE) {
-    LARGE_INTEGER size{};
-    const bool empty = GetFileSizeEx(g_file, &size) != FALSE && size.QuadPart == 0;
-    CloseHandle(g_file);
-    g_file = INVALID_HANDLE_VALUE;
-    if (empty) DeleteFileW(g_path.c_str());
-  }
+  CloseFile();
 }
+
+void AtExit() noexcept { CloseFile(); }
 
 void SetRace(const std::string& text) noexcept {
   for (std::size_t i = 0; i < g_race.size(); ++i) {

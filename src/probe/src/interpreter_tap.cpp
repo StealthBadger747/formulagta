@@ -131,10 +131,8 @@ std::vector<std::uint8_t> MakeGateway(std::uint64_t site,
 }  // namespace
 
 InterpreterTap::~InterpreterTap() {
-  std::string ignored;
-  if (installed()) {
-    Restore(&ignored);
-  }
+  // As in ~InlineDetour: the process ends, and there is nobody to wait for.
+  active_.store(false, std::memory_order_release);
 }
 
 void __cdecl InterpreterTap::Dispatch(void* call_context, void* handler) noexcept {
@@ -282,16 +280,13 @@ bool InterpreterTap::Restore(std::string* error) {
     return false;
   }
   installed_.store(false, std::memory_order_release);
-  // Whoever is still in the gateway gets the time to leave it.
-  Sleep(250);
+  // Whoever is still in the callback gets the time to leave it.
   for (unsigned attempt = 0; attempt < 1000 && in_flight() != 0; ++attempt) {
     Sleep(1);
   }
-  if (in_flight() == 0) {
-    RemoveUnwind(gateway_);
-    VirtualFree(gateway_, 0, MEM_RELEASE);
-    gateway_ = nullptr;
-  }
+  // The gateway stays in memory, and known to Windows: a native that it called
+  // can take as long as it likes and still returns into it.
+  gateway_ = nullptr;
   current_.store(nullptr, std::memory_order_release);
   site_ = nullptr;
   return true;
