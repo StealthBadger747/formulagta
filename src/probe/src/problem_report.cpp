@@ -6,7 +6,6 @@
 #include <windows.h>
 
 #include <fstream>
-#include <iterator>
 #include <system_error>
 #include <vector>
 
@@ -21,6 +20,8 @@ constexpr const char* kRecorded[] = {"track_recording.bin",
 constexpr const char* kBeside[] = {"live_controls.json", "race_ai.json",
                                    "track_guide.json", "car_grip.json"};
 constexpr char kStartLog[] = "probe.log";
+// Many times what crash_log.cpp writes. A damaged file can be of any size.
+constexpr std::size_t kLongestCrashLog = 256u * 1024u;
 
 std::string AboutCrash(const std::string& version, const std::string& stamp,
                        bool recorded) {
@@ -86,7 +87,10 @@ Unfinished KeepUnfinished(const fs::path& data) {
   if (!fs::is_directory(folder, error)) return left;
   // Also one that could not be packed at the last start.
   if (std::ifstream file(folder / crash::kFileName, std::ios::binary); file) {
-    left.crash.assign(std::istreambuf_iterator<char>(file), {});
+    left.crash.resize(kLongestCrashLog);
+    file.read(left.crash.data(),
+              static_cast<std::streamsize>(left.crash.size()));
+    left.crash.resize(static_cast<std::size_t>(file.gcount()));
     left.any = true;
   }
   for (const char* name : kRecorded) {
