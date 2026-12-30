@@ -170,10 +170,9 @@ std::vector<std::uint8_t> MakeGateway(const InlineDetour* owner,
 }  // namespace
 
 InlineDetour::~InlineDetour() {
-  std::string ignored;
-  if (installed()) {
-    Restore(&ignored);
-  }
+  // This runs only when the process ends. The other threads are gone by then,
+  // perhaps in the middle of a callback, so there is nobody to wait for.
+  active_.store(false, std::memory_order_release);
 }
 
 bool __cdecl InlineDetour::Gateway(void* self, void* original_arg0,
@@ -343,19 +342,18 @@ bool InlineDetour::Restore(std::string* error) {
     return false;
   }
   installed_.store(false, std::memory_order_release);
-  // Whoever is still in the gateway gets the time to leave it.
-  Sleep(250);
+  // Whoever is still in a callback gets the time to leave it.
   for (unsigned attempt = 0; attempt < 1000 && in_flight() != 0; ++attempt) {
     Sleep(1);
   }
+  // The gateway stays in memory, and known to Windows: nothing counts a thread
+  // on its first or last instructions, and another mod may have kept our jump.
+  gateway_ = nullptr;
   if (in_flight() == 0) {
-    RemoveUnwind(gateway_);
-    VirtualFree(gateway_, 0, MEM_RELEASE);
-    gateway_ = nullptr;
+    site_ = nullptr;
+    callback_ = nullptr;
+    floating_callback_ = nullptr;
   }
-  site_ = nullptr;
-  callback_ = nullptr;
-  floating_callback_ = nullptr;
   return true;
 }
 

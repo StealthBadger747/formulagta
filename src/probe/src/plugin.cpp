@@ -8170,11 +8170,19 @@ extern "C" __declspec(dllexport) const char* __cdecl RaceAI_ProbeVersion(void) {
   return RACE_AI_PROBE_VERSION;
 }
 
-BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID) {
+BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID process_ends) {
   if (reason == DLL_PROCESS_ATTACH) {
     DisableThreadLibraryCalls(module);
     g_module = module;
+    // The hooks lead into this module, so it stays until the game ends, whoever
+    // calls FreeLibrary. Before the worker, which could be cut off just as well.
+    HMODULE pinned = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                           GET_MODULE_HANDLE_EX_FLAG_PIN,
+                       reinterpret_cast<LPCWSTR>(module), &pinned);
     g_worker = CreateThread(nullptr, 0, &WorkerMain, nullptr, 0, nullptr);
+  } else if (reason == DLL_PROCESS_DETACH && process_ends != nullptr) {
+    race_ai::crash::AtExit();
   }
   return TRUE;
 }

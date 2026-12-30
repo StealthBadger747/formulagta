@@ -20,6 +20,8 @@ bool Install(const std::filesystem::path& folder, HMODULE module,
 // The game or another mod may have put its own handler in front since.
 void StayFirst() noexcept;
 void Uninstall() noexcept;
+// The process ends: takes the log away if it is empty, and waits for nobody.
+void AtExit() noexcept;
 
 // What was going on, to be written down with the crash.
 void SetRace(const std::string& text) noexcept;
