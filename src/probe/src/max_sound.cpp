@@ -1,14 +1,19 @@
 #include "max_sound.hpp"
 
+#include "race_ai/probe/platform.hpp"
+
+#include <algorithm>
+#include <cstring>
+
+namespace platform = race_ai::probe::platform;
+
+#if RACE_AI_WINDOWS
 #include <windows.h>
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <mmsystem.h>
 #include <wrl/client.h>
-
-#include <algorithm>
-#include <cstring>
 
 namespace {
 
@@ -121,10 +126,10 @@ bool ReadPcm(const Decoder& decoder, const std::wstring& file,
 
 }  // namespace
 
-std::wstring MaxSound::Find(const std::wstring& folder) {
+std::filesystem::path MaxSound::Find(const std::filesystem::path& folder) {
   for (const wchar_t* name :
        {L"verstappen.mp3", L"verstappen.m4a", L"verstappen.wav"}) {
-    const std::wstring path = folder + L"\\" + name;
+    const std::filesystem::path path = folder / name;
     const DWORD kind = GetFileAttributesW(path.c_str());
     if (kind != INVALID_FILE_ATTRIBUTES &&
         (kind & FILE_ATTRIBUTE_DIRECTORY) == 0) {
@@ -134,26 +139,26 @@ std::wstring MaxSound::Find(const std::wstring& folder) {
   return {};
 }
 
-bool MaxSound::Decode(const std::wstring& file,
+bool MaxSound::Decode(const std::filesystem::path& file,
                       std::vector<std::uint8_t>* wav) {
   Decoder decoder;
   if (!decoder.Load()) return false;
   const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   bool ok = false;
   if (SUCCEEDED(decoder.start(MF_VERSION, MFSTARTUP_LITE))) {
-    ok = ReadPcm(decoder, file, wav);
+    ok = ReadPcm(decoder, file.wstring(), wav);
     decoder.stop();
   }
   if (SUCCEEDED(com)) CoUninitialize();
   return ok;
 }
 
-void MaxSound::Play(const std::wstring& folder) {
+void MaxSound::Play(const std::filesystem::path& folder) {
   Stop();
   try {
     thread_ = std::thread([this, folder] {
       try {
-        const std::wstring file = Find(folder);
+        const std::filesystem::path file = Find(folder);
         if (file.empty() || !Decode(file, &wav_)) return;
         took_ = PlaySoundW(reinterpret_cast<const wchar_t*>(wav_.data()),
                            nullptr,
@@ -173,3 +178,56 @@ void MaxSound::Stop() {
   took_ = false;
   wav_.clear();
 }
+
+#else
+
+std::filesystem::path MaxSound::Find(const std::filesystem::path& folder) {
+  for (const char* name :
+       {"verstappen.mp3", "verstappen.m4a", "verstappen.wav"}) {
+    const std::filesystem::path path = folder / name;
+    if (platform::FileExists(path)) return path;
+  }
+  return {};
+}
+
+bool MaxSound::Decode(const std::filesystem::path&,
+                      std::vector<std::uint8_t>*) {
+  return false;
+}
+
+void MaxSound::Play(const std::filesystem::path& folder) {
+  Stop();
+  try {
+    thread_ = std::thread([this, folder] {
+      try {
+        const std::filesystem::path file = Find(folder);
+        const pengvin_host_api_t* host = platform::Host();
+        if (file.empty() || host == nullptr ||
+            host->audio.clip_play_file == nullptr) {
+          return;
+        }
+        const std::string text = file.string();
+        const pengvin_utf8_t path{
+            reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
+        took_ = host->audio.clip_play_file(host->audio.ctx, 0, path, 1.0f);
+      } catch (...) {
+        // No sound, then.
+      }
+    });
+  } catch (...) {
+    // No sound, then.
+  }
+}
+
+void MaxSound::Stop() {
+  if (!thread_.joinable() && !took_) return;
+  if (thread_.joinable()) thread_.join();
+  const pengvin_host_api_t* host = platform::Host();
+  if (host != nullptr && host->audio.clip_stop != nullptr) {
+    host->audio.clip_stop(host->audio.ctx, 0);
+  }
+  took_ = false;
+  wav_.clear();
+}
+
+#endif

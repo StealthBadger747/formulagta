@@ -1,7 +1,6 @@
 #include "race_ai/probe/native_trace.hpp"
 
-#include <windows.h>
-#include <intrin.h>
+#include "race_ai/probe/platform.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -280,7 +279,7 @@ void NativeTrace::ObserveHistogram(std::uint32_t source,
                                            std::memory_order_acquire)) {
         const int count = std::min<std::int32_t>(frame->arg_count, 14);
         slot.source_thread = tls_source_thread;
-        slot.os_thread = GetCurrentThreadId();
+        slot.os_thread = platform::CurrentThreadId();
         slot.arg_count = static_cast<std::uint16_t>(count);
         std::memcpy(slot.sample_args, frame->args,
                     static_cast<std::size_t>(count) * sizeof(std::uint64_t));
@@ -350,7 +349,7 @@ void NativeTrace::PublishCall(std::uint64_t qpc, std::uint32_t handler_rva,
   event.handler_rva = handler_rva;
   event.source_script = source;
   event.source_thread = tls_source_thread;
-  event.os_thread = GetCurrentThreadId();
+  event.os_thread = platform::CurrentThreadId();
   event.kind = kind;
   event.arg_count = static_cast<std::uint16_t>(
       std::min<std::int32_t>(frame->arg_count, 14));
@@ -392,9 +391,8 @@ void NativeTrace::ObserveDriveCommand(void* target,
   DriveCommandEvent event;
   event.qpc = static_cast<std::uint64_t>(__rdtsc());
   event.target = reinterpret_cast<std::uint64_t>(target);
-  __try {
-    std::memcpy(event.bytes, command, sizeof(event.bytes));
-  } __except (EXCEPTION_EXECUTE_HANDLER) {
+  if (!platform::CopyGuarded(reinterpret_cast<std::uint64_t>(command),
+                             event.bytes, sizeof(event.bytes))) {
     drive_commands_dropped_.fetch_add(1, std::memory_order_relaxed);
     return;
   }
@@ -451,14 +449,15 @@ void NativeTrace::ObserveScalarSetter(std::uint32_t handler_rva, void* target,
   event.applied_xmm1 = applied_xmm1;
   event.policy_flags = policy_flags;
   event.mistake = mistake;
-  __try {
-    for (std::size_t i = 0; i < 6; ++i) {
-      const std::uint32_t bits = reinterpret_cast<const std::uint32_t*>(xmm)[i * 4];
-      std::memcpy(&event.xmm[i], &bits, sizeof(bits));
+  for (std::size_t i = 0; i < 6; ++i) {
+    std::uint32_t bits = 0;
+    if (!platform::CopyGuarded(
+            reinterpret_cast<std::uint64_t>(xmm + i * 4), &bits,
+            sizeof(bits))) {
+      scalar_setters_dropped_.fetch_add(1, std::memory_order_relaxed);
+      return;
     }
-  } __except (EXCEPTION_EXECUTE_HANDLER) {
-    scalar_setters_dropped_.fetch_add(1, std::memory_order_relaxed);
-    return;
+    std::memcpy(&event.xmm[i], &bits, sizeof(bits));
   }
   const std::uint64_t index =
       scalar_setter_next_.fetch_add(1, std::memory_order_relaxed);
@@ -507,9 +506,8 @@ void NativeTrace::ObserveVehicleFields(void* target,
   VehicleFieldSample event;
   event.qpc = qpc;
   event.target = reinterpret_cast<std::uint64_t>(target);
-  __try {
-    std::memcpy(event.bytes, target, kVehicleFieldPrefixBytes);
-  } __except (EXCEPTION_EXECUTE_HANDLER) {
+  if (!platform::CopyGuarded(reinterpret_cast<std::uint64_t>(target),
+                             event.bytes, kVehicleFieldPrefixBytes)) {
     vehicle_fields_dropped_.fetch_add(1, std::memory_order_relaxed);
     return;
   }
@@ -563,10 +561,11 @@ void NativeTrace::ObserveVehicleEntity(void* vehicle, void* task,
   event.reserved = source_rva;
   event.vehicle = reinterpret_cast<std::uint64_t>(vehicle);
   event.task = reinterpret_cast<std::uint64_t>(task);
-  __try {
-    std::memcpy(event.vehicle_bytes, vehicle, kVehicleEntityVehicleBytes);
-    std::memcpy(event.task_bytes, task, kVehicleEntityTaskBytes);
-  } __except (EXCEPTION_EXECUTE_HANDLER) {
+  if (!platform::CopyGuarded(reinterpret_cast<std::uint64_t>(vehicle),
+                             event.vehicle_bytes,
+                             kVehicleEntityVehicleBytes) ||
+      !platform::CopyGuarded(reinterpret_cast<std::uint64_t>(task),
+                             event.task_bytes, kVehicleEntityTaskBytes)) {
     vehicle_entities_dropped_.fetch_add(1, std::memory_order_relaxed);
     return;
   }
@@ -669,9 +668,8 @@ void NativeTrace::ObserveOriginObject(
   event.target = reinterpret_cast<std::uint64_t>(target);
   event.return_address = return_address;
   event.register_id = register_id;
-  __try {
-    std::memcpy(event.bytes, object, kOriginObjectBytes);
-  } __except (EXCEPTION_EXECUTE_HANDLER) {
+  if (!platform::CopyGuarded(reinterpret_cast<std::uint64_t>(object),
+                             event.bytes, kOriginObjectBytes)) {
     origin_objects_dropped_.fetch_add(1, std::memory_order_relaxed);
     return;
   }
@@ -720,9 +718,8 @@ void NativeTrace::ObserveWideVehicleBody(void* target, std::uint64_t qpc,
   WideVehicleBodySample event;
   event.qpc = qpc;
   event.target = reinterpret_cast<std::uint64_t>(target);
-  __try {
-    std::memcpy(event.bytes, body, kWideVehicleBodyBytes);
-  } __except (EXCEPTION_EXECUTE_HANDLER) {
+  if (!platform::CopyGuarded(reinterpret_cast<std::uint64_t>(body),
+                             event.bytes, kWideVehicleBodyBytes)) {
     wide_vehicle_bodies_dropped_.fetch_add(1, std::memory_order_relaxed);
     return;
   }
@@ -1020,7 +1017,7 @@ void NativeTrace::Observe(void* call_context, void* handler) noexcept {
   record.event.qpc = qpc;
   record.event.source_script = source;
   record.event.source_thread = tls_source_thread;
-  record.event.os_thread = GetCurrentThreadId();
+  record.event.os_thread = platform::CurrentThreadId();
   record.event.kind = static_cast<std::uint16_t>(kind);
   record.event.arg_count = static_cast<std::uint16_t>(
       std::min<std::int32_t>(frame->arg_count, 6));

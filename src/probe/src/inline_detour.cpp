@@ -1,7 +1,10 @@
 #include "inline_detour.hpp"
-#include "thread_pause.hpp"
 
-#include <windows.h>
+#if RACE_AI_WINDOWS
+#include "thread_pause.hpp"
+#else
+#include <pengvin_mod.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -10,15 +13,24 @@
 #include <cstring>
 #include <limits>
 #include <vector>
-#include <intrin.h>
 
 namespace race_ai::probe {
 namespace {
 
 constexpr std::size_t kGatewaySize = 0x1000;
+constexpr std::uint32_t kPageExecuteRead = 0x20;
+constexpr std::uint32_t kPageExecuteReadWrite = 0x40;
 
 std::uint64_t AddressOf(const void* p) {
   return reinterpret_cast<std::uint64_t>(p);
+}
+
+template <typename Function>
+std::uint64_t FunctionAddress(Function function) noexcept {
+  static_assert(sizeof(function) == sizeof(std::uint64_t));
+  std::uint64_t value = 0;
+  std::memcpy(&value, &function, sizeof(value));
+  return value;
 }
 
 void Append(std::vector<std::uint8_t>* code, std::initializer_list<std::uint8_t> bytes) {
@@ -31,6 +43,7 @@ void AppendU64(std::vector<std::uint8_t>* code, std::uint64_t value) {
   }
 }
 
+#if RACE_AI_WINDOWS
 void* AllocateGatewayNear(std::uint64_t target, std::wstring* error) {
   constexpr std::uint64_t kStep = 0x10000;
   constexpr std::uint64_t kMaxDistance = 0x70000000;
@@ -103,11 +116,11 @@ bool WriteProtected(std::uint64_t address, const std::uint8_t* bytes,
   }
   return true;
 }
+#endif
 
 std::vector<std::uint8_t> MakeGateway(const InlineDetour* owner,
-                                      bool (*trampoline)(void*, void*, void*,
-                                                         const void*) noexcept,
-                                      void* site, std::size_t patch_length,
+                                      std::uint64_t trampoline, void* site,
+                                      std::size_t patch_length,
                                       const std::uint8_t* prologue,
                                       std::size_t prologue_size) {
   std::vector<std::uint8_t> code;
@@ -130,7 +143,7 @@ std::vector<std::uint8_t> MakeGateway(const InlineDetour* owner,
   Append(&code, {0x4c, 0x8b, 0x84, 0x24, 0xe8, 0x00, 0x00, 0x00});  // original rdx
   Append(&code, {0x49, 0x89, 0xe1});  // r9 = saved-register stack base
   Append(&code, {0x48, 0xb8});  // movabs rax, Gateway
-  AppendU64(&code, AddressOf(trampoline));
+  AppendU64(&code, trampoline);
   Append(&code, {0xff, 0xd0});  // call rax
   Append(&code, {0x84, 0xc0});  // test al, al: true replays the original
   const std::size_t bypass_branch = code.size();
@@ -173,9 +186,9 @@ InlineDetour::~InlineDetour() {
   }
 }
 
-bool __cdecl InlineDetour::Gateway(void* self, void* original_arg0,
-                                  void* original_arg1,
-                                  const void* capture_base) noexcept {
+bool RACE_AI_CDECL InlineDetour::Gateway(void* self, void* original_arg0,
+                                         void* original_arg1,
+                                         const void* capture_base) noexcept {
   auto* detour = static_cast<InlineDetour*>(self);
   detour->in_flight_.fetch_add(1, std::memory_order_acquire);
   bool replay_original = true;
@@ -235,6 +248,7 @@ bool InlineDetour::Install(void* site, const std::uint8_t* expected,
   }
   bypass_original_.store(false, std::memory_order_release);
   const std::uint64_t site_address = AddressOf(site);
+#if RACE_AI_WINDOWS
   if (site_address % 16 != 0) {
     *error = "hook site must be 16-byte aligned for an atomic prologue commit";
     return false;
@@ -250,7 +264,8 @@ bool InlineDetour::Install(void* site, const std::uint8_t* expected,
     return false;
   }
   const std::vector<std::uint8_t> gateway = MakeGateway(
-      this, &InlineDetour::Gateway, site, patch_size, expected, patch_size);
+      this, FunctionAddress(&InlineDetour::Gateway), site, patch_size,
+      expected, patch_size);
   if (gateway.size() > kGatewaySize ||
       std::llabs(static_cast<long long>(AddressOf(gateway_) - site_address)) >= INT32_MAX) {
     VirtualFree(gateway_, 0, MEM_RELEASE);
@@ -303,6 +318,88 @@ bool InlineDetour::Install(void* site, const std::uint8_t* expected,
   }
   installed_.store(true, std::memory_order_release);
   return true;
+#else
+  const pengvin_host_api_t* host = platform::Host();
+  const pengvin_code_api_t* code = platform::Code();
+  if (host == nullptr || code == nullptr || code->near_alloc == nullptr ||
+      code->near_protect == nullptr || code->near_free == nullptr ||
+      code->patch_paused == nullptr) {
+    *error = "PengVIn ABI 1.6 code API is unavailable";
+    return false;
+  }
+  std::array<std::uint8_t, 32> live{};
+  if (expected_size > live.size() ||
+      !platform::CopyProcess(site_address, live.data(), expected_size)) {
+    *error = "cannot read the hook site";
+    return false;
+  }
+  if (std::memcmp(live.data(), expected, expected_size) != 0) {
+    *error = "expected prologue bytes do not match the live image";
+    return false;
+  }
+  const std::uintptr_t block = code->near_alloc(code->ctx, kGatewaySize,
+                                                kPageExecuteReadWrite);
+  if (block == 0) {
+    *error = "no executable allocation within +/-2 GiB of the hook site";
+    return false;
+  }
+  gateway_ = reinterpret_cast<void*>(block);
+  const std::vector<std::uint8_t> gateway = MakeGateway(
+      this, FunctionAddress(&InlineDetour::Gateway), site, patch_size,
+      expected, patch_size);
+  if (gateway.size() > kGatewaySize ||
+      std::llabs(static_cast<long long>(block - (site_address + 5))) >= INT32_MAX) {
+    code->near_free(code->ctx, block);
+    gateway_ = nullptr;
+    *error = "gateway construction failed";
+    return false;
+  }
+  std::memcpy(gateway_, gateway.data(), gateway.size());
+  if (!code->near_protect(code->ctx, block, kGatewaySize,
+                          kPageExecuteRead)) {
+    code->near_free(code->ctx, block);
+    gateway_ = nullptr;
+    *error = "gateway near_protect failed";
+    return false;
+  }
+
+  site_ = site;
+  callback_ = callback;
+  floating_callback_ = floating_callback;
+  expected_size_ = expected_size;
+  patch_size_ = patch_size;
+  std::memcpy(expected_, expected, expected_size);
+
+  std::array<std::uint8_t, 32> replacement{};
+  replacement.fill(0xcc);
+  replacement[0] = 0xe9;
+  const std::int32_t relative = static_cast<std::int32_t>(
+      block - (site_address + 5));
+  std::memcpy(replacement.data() + 1, &relative, sizeof(relative));
+  pengvin_code_patch_t patch{};
+  patch.size = static_cast<std::uint32_t>(sizeof(patch));
+  patch.len = static_cast<std::uint32_t>(patch_size);
+  patch.addr = static_cast<std::uintptr_t>(site_address);
+  patch.expected = expected;
+  patch.bytes = replacement.data();
+  patch.out_previous = nullptr;
+  active_.store(true, std::memory_order_release);
+  const std::uint32_t result =
+      code->patch_paused(code->ctx, &patch, 1, 50);
+  if (result != PENGVIN_CODE_OK) {
+    active_.store(false, std::memory_order_release);
+    site_ = nullptr;
+    callback_ = nullptr;
+    floating_callback_ = nullptr;
+    code->near_free(code->ctx, block);
+    gateway_ = nullptr;
+    *error = "patch_paused refused the hook site (code=" +
+             std::to_string(result) + ")";
+    return false;
+  }
+  installed_.store(true, std::memory_order_release);
+  return true;
+#endif
 }
 
 bool InlineDetour::Restore(std::string* error) {
@@ -313,6 +410,7 @@ bool InlineDetour::Restore(std::string* error) {
   bypass_original_.store(false, std::memory_order_release);
   active_.store(false, std::memory_order_release);
   const std::uint64_t site_address = AddressOf(site_);
+#if RACE_AI_WINDOWS
   const auto* site_bytes = static_cast<const std::uint8_t*>(site_);
   if (site_bytes[0] != 0xe9) {
     *error = "hook site no longer contains our jump; left untouched";
@@ -336,9 +434,9 @@ bool InlineDetour::Restore(std::string* error) {
   }
   installed_.store(false, std::memory_order_release);
   // Whoever is still in the gateway gets the time to leave it.
-  Sleep(250);
+  platform::SleepMs(250);
   for (unsigned attempt = 0; attempt < 1000 && in_flight() != 0; ++attempt) {
-    Sleep(1);
+    platform::SleepMs(1);
   }
   if (in_flight() == 0) {
     VirtualFree(gateway_, 0, MEM_RELEASE);
@@ -348,6 +446,54 @@ bool InlineDetour::Restore(std::string* error) {
   callback_ = nullptr;
   floating_callback_ = nullptr;
   return true;
+#else
+  const pengvin_host_api_t* host = platform::Host();
+  const pengvin_code_api_t* code = platform::Code();
+  if (host == nullptr || code == nullptr || code->patch_paused == nullptr ||
+      code->near_free == nullptr) {
+    *error = "PengVIn ABI 1.6 code API is unavailable";
+    return false;
+  }
+  std::array<std::uint8_t, 32> replacement{};
+  replacement.fill(0xcc);
+  replacement[0] = 0xe9;
+  const std::int32_t relative = static_cast<std::int32_t>(
+      AddressOf(gateway_) - (site_address + 5));
+  std::memcpy(replacement.data() + 1, &relative, sizeof(relative));
+  std::array<std::uint8_t, 32> current{};
+  if (!platform::CopyProcess(site_address, current.data(), patch_size_) ||
+      std::memcmp(current.data(), replacement.data(), patch_size_) != 0) {
+    *error = "hook site no longer contains our jump; left untouched";
+    return false;
+  }
+  pengvin_code_patch_t patch{};
+  patch.size = static_cast<std::uint32_t>(sizeof(patch));
+  patch.len = static_cast<std::uint32_t>(patch_size_);
+  patch.addr = static_cast<std::uintptr_t>(site_address);
+  patch.expected = replacement.data();
+  patch.bytes = expected_;
+  patch.out_previous = nullptr;
+  const std::uint32_t result = code->patch_paused(code->ctx, &patch, 1, 50);
+  if (result != PENGVIN_CODE_OK) {
+    *error = "patch_paused refused to restore the hook site (code=" +
+             std::to_string(result) + ")";
+    return false;
+  }
+  installed_.store(false, std::memory_order_release);
+  // Whoever is still in the gateway gets the time to leave it.
+  platform::SleepMs(250);
+  for (unsigned attempt = 0; attempt < 1000 && in_flight() != 0; ++attempt) {
+    platform::SleepMs(1);
+  }
+  if (in_flight() == 0) {
+    code->near_free(code->ctx, reinterpret_cast<std::uintptr_t>(gateway_));
+    gateway_ = nullptr;
+  }
+  site_ = nullptr;
+  callback_ = nullptr;
+  floating_callback_ = nullptr;
+  return true;
+#endif
 }
 
 }  // namespace race_ai::probe

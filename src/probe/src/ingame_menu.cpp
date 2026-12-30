@@ -1,24 +1,32 @@
 #include "ingame_menu.hpp"
 
 #include "max_sound.hpp"
-#include "menu_canvas.hpp"
 #include "menu_view.hpp"
+
+#if RACE_AI_WINDOWS
+#include "menu_canvas.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 
 namespace {
 
+namespace platform = race_ai::probe::platform;
 using race_ai::menu::Action;
 using race_ai::menu::Screen;
 
-constexpr wchar_t kClassName[] = L"RaceAiSettingsScreen";
 constexpr char kReadyText[] =
     "Changes are saved and work at once, even in a race.";
+
+#if RACE_AI_WINDOWS
+
+constexpr wchar_t kClassName[] = L"RaceAiSettingsScreen";
 
 bool Ours(HWND window) {
   DWORD process = 0;
@@ -155,9 +163,12 @@ class Key {
   std::uint64_t next_repeat_ = 0;
 };
 
+#endif  // RACE_AI_WINDOWS
+
 }  // namespace
 
-// The window and what is on it. Lives on the screen's own thread.
+// The Windows window and what is on it. Lives on the screen's own thread.
+#if RACE_AI_WINDOWS
 struct IngameMenuRuntime::Window {
   IngameMenuRuntime* owner = nullptr;
   HWND handle = nullptr;
@@ -278,10 +289,8 @@ struct IngameMenuRuntime::Window {
   void TellReport() {
     report_seen = owner->report_news_.load(std::memory_order_acquire);
     screen.recording = owner->report_wanted();
-    AcquireSRWLockShared(&owner->state_lock_);
-    screen.status = owner->report_status_;
-    screen.status_is_error = owner->report_failed_;
-    ReleaseSRWLockShared(&owner->state_lock_);
+    screen.status = owner->ReportStatus();
+    screen.status_is_error = owner->ReportFailed();
     dirty = true;
   }
 
@@ -310,8 +319,7 @@ struct IngameMenuRuntime::Window {
       screen.state = next;
       screen.status = "Saved.";
       if (is && !was) {
-        const std::wstring settings = owner->StoragePath();
-        sound.Play(settings.substr(0, settings.find_last_of(L"\\/")));
+        sound.Play(owner->StoragePath().parent_path());
       }
       if (was && !is) sound.Stop();
     }
@@ -371,76 +379,174 @@ struct IngameMenuRuntime::Window {
     return shown;
   }
 };
+#else  // RACE_AI_LINUX
 
-IngameMenuRuntime::~IngameMenuRuntime() {
-  // At process end the thread is gone already; joining it here could hang.
-  if (thread_.joinable()) thread_.detach();
+namespace {
+
+constexpr std::uint32_t kBlockAllTitleInput =
+    PENGVIN_BLOCK_KEYBOARD | PENGVIN_BLOCK_ALL_PAD | PENGVIN_BLOCK_MOUSE;
+
+struct MenuLayout {
+  float scale = 1.0f;
+  float x = 0.0f;
+  float y = 0.0f;
+};
+
+MenuLayout LayoutFor(float width, float height) {
+  MenuLayout layout;
+  if (!(width > 1.0f) || !(height > 1.0f) || !std::isfinite(width) ||
+      !std::isfinite(height)) {
+    return layout;
+  }
+  layout.scale = std::min({height / 1080.0f,
+                           height * 0.96f / race_ai::menu::kPanelMaxH,
+                           width * 0.96f / race_ai::menu::kPanelW});
+  if (!(layout.scale > 0.001f)) layout.scale = 1.0f;
+  layout.x = (width - race_ai::menu::kPanelW * layout.scale) * 0.5f;
+  layout.y = (height - race_ai::menu::kPanelMaxH * layout.scale) * 0.5f;
+  return layout;
 }
 
-void IngameMenuRuntime::SetStoragePath(const std::wstring& path) {
-  AcquireSRWLockExclusive(&state_lock_);
+class OverlayCanvas final : public race_ai::menu::Canvas {
+ public:
+  OverlayCanvas(const pengvin_overlay_t* surface, const MenuLayout& layout)
+      : surface_(surface), layout_(layout) {}
+
+  void Rect(float x, float y, float w, float h,
+            std::uint32_t rgba) override {
+    const float left = std::round((layout_.x + x * layout_.scale));
+    const float top = std::round((layout_.y + y * layout_.scale));
+    const float width = std::max(
+        1.0f, std::round((layout_.x + (x + w) * layout_.scale)) - left);
+    const float height = std::max(
+        1.0f, std::round((layout_.y + (y + h) * layout_.scale)) - top);
+    const float r = static_cast<float>((rgba >> 24) & 0xffu) / 255.0f;
+    const float g = static_cast<float>((rgba >> 16) & 0xffu) / 255.0f;
+    const float b = static_cast<float>((rgba >> 8) & 0xffu) / 255.0f;
+    const float a = static_cast<float>(rgba & 0xffu) / 255.0f;
+    if (surface_->rect != nullptr) {
+      surface_->rect(surface_->ctx, left, top, width, height, r, g, b, a,
+                     0.0f);
+    }
+  }
+
+  void Text(const char* text, float x, float y, float size,
+            std::uint32_t rgba, int align, bool /*bold*/) override {
+    if (text == nullptr || surface_->text == nullptr) return;
+    const float pixels = size * layout_.scale;
+    float scale = surface_->height > 0.0f
+                      ? pixels * 1080.0f / surface_->height
+                      : layout_.scale;
+    scale = std::clamp(scale, 0.25f, 16.0f);
+    const float r = static_cast<float>((rgba >> 24) & 0xffu) / 255.0f;
+    const float g = static_cast<float>((rgba >> 16) & 0xffu) / 255.0f;
+    const float b = static_cast<float>((rgba >> 8) & 0xffu) / 255.0f;
+    const float a = static_cast<float>(rgba & 0xffu) / 255.0f;
+    const pengvin_utf8_t value{
+        reinterpret_cast<const std::uint8_t*>(text), std::strlen(text)};
+    surface_->text(surface_->ctx, layout_.x + x * layout_.scale,
+                   layout_.y + y * layout_.scale, value, scale, r, g, b, a,
+                   align);
+  }
+
+ private:
+  const pengvin_overlay_t* surface_;
+  MenuLayout layout_;
+};
+
+}  // namespace
+
+struct IngameMenuRuntime::LinuxState {
+  std::mutex mutex;
+  Screen screen;
+  bool dragging = false;
+  bool left_down = false;
+  std::uint64_t report_seen = 0;
+  std::uint32_t output_width = 0;
+  std::uint32_t output_height = 0;
+  MaxSound sound;
+};
+
+#endif  // RACE_AI_WINDOWS
+
+IngameMenuRuntime::IngameMenuRuntime() {
+#if RACE_AI_LINUX
+  linux_ = std::make_unique<LinuxState>();
+#endif
+}
+
+IngameMenuRuntime::~IngameMenuRuntime() {
+#if RACE_AI_WINDOWS
+  // At process end the thread is gone already; joining it here could hang.
+  if (thread_.joinable()) thread_.detach();
+#else
+  Stop();
+#endif
+}
+
+void IngameMenuRuntime::SetStoragePath(const std::filesystem::path& path) {
+  std::lock_guard<std::mutex> lock(state_lock_);
   storage_path_ = path;
-  ReleaseSRWLockExclusive(&state_lock_);
 }
 
 void IngameMenuRuntime::SetSnapshot(
     const race_ai::core::LiveMenuConfig& snapshot) {
-  AcquireSRWLockExclusive(&state_lock_);
+  std::lock_guard<std::mutex> lock(state_lock_);
   snapshot_ = snapshot;
-  ReleaseSRWLockExclusive(&state_lock_);
 }
 
 void IngameMenuRuntime::SetDefaults(
     const race_ai::core::LiveMenuConfig& defaults) {
-  AcquireSRWLockExclusive(&state_lock_);
+  std::lock_guard<std::mutex> lock(state_lock_);
   defaults_ = defaults;
-  ReleaseSRWLockExclusive(&state_lock_);
 }
 
 void IngameMenuRuntime::SetReportStatus(const std::string& status,
                                         bool failed) {
-  AcquireSRWLockExclusive(&state_lock_);
+  std::lock_guard<std::mutex> lock(state_lock_);
   report_status_ = status.substr(0, 90);
   report_failed_ = failed;
-  ReleaseSRWLockExclusive(&state_lock_);
   report_news_.fetch_add(1, std::memory_order_acq_rel);
 }
 
 void IngameMenuRuntime::SetCourseStatus(const std::string& status) {
-  AcquireSRWLockExclusive(&state_lock_);
+  std::lock_guard<std::mutex> lock(state_lock_);
   course_status_ = status.substr(0, 90);
-  ReleaseSRWLockExclusive(&state_lock_);
 }
 
 race_ai::core::LiveMenuConfig IngameMenuRuntime::Snapshot() const {
-  AcquireSRWLockShared(&state_lock_);
-  const race_ai::core::LiveMenuConfig result = snapshot_;
-  ReleaseSRWLockShared(&state_lock_);
-  return result;
+  std::lock_guard<std::mutex> lock(state_lock_);
+  return snapshot_;
 }
 
 race_ai::core::LiveMenuConfig IngameMenuRuntime::Defaults() const {
-  AcquireSRWLockShared(&state_lock_);
-  const race_ai::core::LiveMenuConfig result = defaults_;
-  ReleaseSRWLockShared(&state_lock_);
-  return result;
+  std::lock_guard<std::mutex> lock(state_lock_);
+  return defaults_;
 }
 
 std::string IngameMenuRuntime::CourseStatus() const {
-  AcquireSRWLockShared(&state_lock_);
-  std::string result = course_status_;
-  ReleaseSRWLockShared(&state_lock_);
-  return result;
+  std::lock_guard<std::mutex> lock(state_lock_);
+  return course_status_;
 }
 
-std::wstring IngameMenuRuntime::StoragePath() const {
-  AcquireSRWLockShared(&state_lock_);
-  std::wstring result = storage_path_;
-  ReleaseSRWLockShared(&state_lock_);
-  return result;
+std::filesystem::path IngameMenuRuntime::StoragePath() const {
+  std::lock_guard<std::mutex> lock(state_lock_);
+  return storage_path_;
 }
 
-bool IngameMenuRuntime::Start(HMODULE module, std::string* error) {
+std::string IngameMenuRuntime::ReportStatus() const {
+  std::lock_guard<std::mutex> lock(state_lock_);
+  return report_status_;
+}
+
+bool IngameMenuRuntime::ReportFailed() const {
+  std::lock_guard<std::mutex> lock(state_lock_);
+  return report_failed_;
+}
+
+bool IngameMenuRuntime::Start(platform::ModuleHandle module,
+                              std::string* error) {
+#if RACE_AI_WINDOWS
   if (thread_.joinable()) return true;
   module_ = module;
   stop_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -456,46 +562,47 @@ bool IngameMenuRuntime::Start(HMODULE module, std::string* error) {
     if (error) *error = "no thread";
     return false;
   }
+  started_.store(true, std::memory_order_release);
   return true;
+#else
+  (void)error;
+  if (started()) return true;
+  module_ = module;
+  started_.store(true, std::memory_order_release);
+  ready_.store(true, std::memory_order_release);
+  return true;
+#endif
 }
 
 void IngameMenuRuntime::Stop() {
-  if (!thread_.joinable()) return;
+#if RACE_AI_WINDOWS
+  if (!thread_.joinable()) {
+    started_.store(false, std::memory_order_release);
+    return;
+  }
   SetEvent(stop_event_);
   thread_.join();
   CloseHandle(stop_event_);
   stop_event_ = nullptr;
+  started_.store(false, std::memory_order_release);
+  ready_.store(false, std::memory_order_release);
+#else
+  LinuxClose();
+  ready_.store(false, std::memory_order_release);
+  started_.store(false, std::memory_order_release);
+  if (linux_) {
+    std::lock_guard<std::mutex> lock(linux_->mutex);
+    linux_->sound.Stop();
+  }
+#endif
 }
 
 bool IngameMenuRuntime::SaveState(const race_ai::core::LiveMenuConfig& state) {
-  const std::wstring path = StoragePath();
+  const std::filesystem::path path = StoragePath();
   if (path.empty()) return false;
 
   const std::string json = race_ai::core::SerializeLiveMenuStorage(state);
-  const std::wstring temporary =
-      path + L".tmp." + std::to_wstring(GetCurrentProcessId());
-  HANDLE file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr,
-                            CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (file == INVALID_HANDLE_VALUE) return false;
-  std::size_t total = 0;
-  bool ok = true;
-  while (total < json.size()) {
-    const DWORD chunk = static_cast<DWORD>(
-        std::min<std::size_t>(json.size() - total, 1024u));
-    DWORD written = 0;
-    if (WriteFile(file, json.data() + total, chunk, &written, nullptr) == FALSE ||
-        written == 0) {
-      ok = false;
-      break;
-    }
-    total += written;
-  }
-  if (ok && FlushFileBuffers(file) == FALSE) ok = false;
-  CloseHandle(file);
-  if (!ok ||
-      MoveFileExW(temporary.c_str(), path.c_str(),
-                  MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == FALSE) {
-    DeleteFileW(temporary.c_str());
+  if (!platform::WriteFileAtomic(path, json.data(), json.size())) {
     return false;
   }
   SetSnapshot(state);
@@ -503,10 +610,14 @@ bool IngameMenuRuntime::SaveState(const race_ai::core::LiveMenuConfig& state) {
   return true;
 }
 
+#if RACE_AI_WINDOWS
 void IngameMenuRuntime::ThreadMain() {
   ULONG_PTR gdi = 0;
   const Gdiplus::GdiplusStartupInput input;
-  if (Gdiplus::GdiplusStartup(&gdi, &input, nullptr) != Gdiplus::Ok) return;
+  if (Gdiplus::GdiplusStartup(&gdi, &input, nullptr) != Gdiplus::Ok) {
+    started_.store(false, std::memory_order_release);
+    return;
+  }
   {
     Window window;
     window.owner = this;
@@ -533,7 +644,7 @@ void IngameMenuRuntime::ThreadMain() {
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != FALSE) {
           DispatchMessageW(&message);
         }
-        const std::uint64_t now = GetTickCount64();
+        const std::uint64_t now = platform::NowMs();
         const HWND front = GetForegroundWindow();
         const bool here = Ours(front);
         window.keys.Finish(false);
@@ -594,3 +705,237 @@ void IngameMenuRuntime::ThreadMain() {
   }
   Gdiplus::GdiplusShutdown(gdi);
 }
+
+#else
+
+void IngameMenuRuntime::LinuxOpen() {
+  if (!started() || open()) return;
+  const race_ai::core::LiveMenuConfig snapshot = Snapshot();
+  const std::string course = CourseStatus();
+  const bool recording = report_wanted();
+  {
+    std::lock_guard<std::mutex> lock(linux_->mutex);
+    const bool tweaks_open = linux_->screen.tweaks_open;
+    linux_->screen = Screen{};
+    linux_->screen.tweaks_open = tweaks_open;
+    linux_->screen.state = snapshot;
+    linux_->screen.course = course;
+    linux_->screen.status = kReadyText;
+    linux_->screen.recording = recording;
+    linux_->dragging = false;
+    linux_->left_down = false;
+    linux_->report_seen = report_news_.load(std::memory_order_acquire);
+    if (recording) LinuxTellReportLocked();
+  }
+  const pengvin_host_api_t* host = platform::Host();
+  if (host == nullptr) return;
+  if (host->input.focus != nullptr &&
+      !host->input.focus(host->input.ctx, true)) {
+    // Another mod's UI owns input; leave this screen closed.
+    return;
+  }
+  open_.store(true, std::memory_order_release);
+  if (host->input.set_cursor_visible != nullptr) {
+    host->input.set_cursor_visible(host->input.ctx, true);
+  }
+  if (host->input.block_title != nullptr) {
+    host->input.block_title(host->input.ctx, kBlockAllTitleInput);
+  }
+}
+
+void IngameMenuRuntime::LinuxClose() {
+  if (!open()) return;
+  open_.store(false, std::memory_order_release);
+  if (linux_) {
+    std::lock_guard<std::mutex> lock(linux_->mutex);
+    linux_->dragging = false;
+    linux_->left_down = false;
+  }
+  const pengvin_host_api_t* host = platform::Host();
+  if (host != nullptr) {
+    if (host->input.set_cursor_visible != nullptr) {
+      host->input.set_cursor_visible(host->input.ctx, false);
+    }
+    if (host->input.focus != nullptr) {
+      host->input.focus(host->input.ctx, false);
+    }
+  }
+}
+
+void IngameMenuRuntime::LinuxTellReportLocked() {
+  Screen& screen = linux_->screen;
+  linux_->report_seen = report_news_.load(std::memory_order_acquire);
+  screen.recording = report_wanted();
+  screen.status = ReportStatus();
+  screen.status_is_error = ReportFailed();
+}
+
+void IngameMenuRuntime::LinuxChangeLocked(
+    const race_ai::core::LiveMenuConfig& next) {
+  Screen& screen = linux_->screen;
+  const auto& now = screen.state;
+  if (screen.recording != report_wanted()) {
+    report_wanted_.store(screen.recording, std::memory_order_release);
+    screen.status_is_error = false;
+    screen.status = screen.recording ? "Starting to record..."
+                                     : "Packing the report...";
+    return;
+  }
+  if (next.enabled == now.enabled && next.skill == now.skill &&
+      next.extra_speed == now.extra_speed &&
+      next.aggression == now.aggression &&
+      next.native_catchup_disabled == now.native_catchup_disabled) {
+    return;
+  }
+  screen.status_is_error = !SaveState(next);
+  if (screen.status_is_error) {
+    screen.status = "Could not save. The old settings still apply.";
+  } else {
+    const bool was = now.enabled && now.extra_speed;
+    const bool is = next.enabled && next.extra_speed;
+    screen.state = next;
+    screen.status = "Saved.";
+    if (is && !was) {
+      linux_->sound.Play(StoragePath().parent_path());
+    }
+    if (was && !is) linux_->sound.Stop();
+  }
+}
+
+void IngameMenuRuntime::OnHostTick() {
+  if (!started() || !open() || !linux_) return;
+  const pengvin_host_api_t* host = platform::Host();
+  if (host != nullptr && host->input.block_title != nullptr) {
+    host->input.block_title(host->input.ctx, kBlockAllTitleInput);
+  }
+  std::lock_guard<std::mutex> lock(linux_->mutex);
+  if (linux_->report_seen != report_news_.load(std::memory_order_acquire)) {
+    LinuxTellReportLocked();
+  }
+}
+
+void IngameMenuRuntime::OnHostOverlay(const pengvin_overlay_t* surface) {
+  if (surface == nullptr || !started() || !open() || !linux_) return;
+  const pengvin_host_api_t* host = platform::Host();
+  if (host != nullptr && host->input.block_title != nullptr) {
+    host->input.block_title(host->input.ctx, kBlockAllTitleInput);
+  }
+  Screen screen;
+  MenuLayout layout;
+  {
+    std::lock_guard<std::mutex> lock(linux_->mutex);
+    screen = linux_->screen;
+    layout = LayoutFor(surface->width, surface->height);
+    linux_->output_width = static_cast<std::uint32_t>(surface->width);
+    linux_->output_height = static_cast<std::uint32_t>(surface->height);
+  }
+  OverlayCanvas canvas(surface, layout);
+  race_ai::menu::Draw(screen, RACE_AI_PROBE_VERSION, &canvas);
+}
+
+bool IngameMenuRuntime::OnHostKey(std::uint8_t vk, bool down,
+                                  std::uint16_t repeats,
+                                  std::uint8_t modifiers) {
+  if (!started() || !linux_) return false;
+  if (!open()) {
+    if (down && repeats == 0 && vk == PENGVIN_VK_F12 &&
+        (modifiers & (PENGVIN_MOD_CTRL | PENGVIN_MOD_ALT)) == 0) {
+      LinuxOpen();
+      return true;
+    }
+    return false;
+  }
+  if (!down) return true;
+  if ((vk == PENGVIN_VK_F12) && repeats == 0 &&
+      (modifiers & (PENGVIN_MOD_CTRL | PENGVIN_MOD_ALT)) == 0) {
+    LinuxClose();
+    return true;
+  }
+  if ((vk == PENGVIN_VK_ESCAPE || vk == PENGVIN_VK_BACK) && repeats == 0) {
+    LinuxClose();
+    return true;
+  }
+  Action action;
+  bool valid = true;
+  switch (vk) {
+    case PENGVIN_VK_UP:
+      action = Action::kUp;
+      break;
+    case PENGVIN_VK_DOWN:
+      action = Action::kDown;
+      break;
+    case PENGVIN_VK_LEFT:
+      action = Action::kLeft;
+      break;
+    case PENGVIN_VK_RIGHT:
+      action = Action::kRight;
+      break;
+    case PENGVIN_VK_RETURN:
+      if (repeats != 0) return true;
+      action = Action::kEnter;
+      break;
+    case 'R':
+      if (repeats != 0) return true;
+      action = Action::kReset;
+      break;
+    default:
+      valid = false;
+      break;
+  }
+  if (!valid) return true;
+  std::lock_guard<std::mutex> lock(linux_->mutex);
+  const race_ai::core::LiveMenuConfig next = race_ai::menu::Apply(
+      &linux_->screen, action, Defaults());
+  LinuxChangeLocked(next);
+  return true;
+}
+
+bool IngameMenuRuntime::OnHostMouse(std::uint8_t buttons, std::int32_t /*dx*/,
+                                    std::int32_t /*dy*/,
+                                    std::int32_t /*wheel*/) {
+  if (!started() || !open() || !linux_) return false;
+  const pengvin_host_api_t* host = platform::Host();
+  if (host == nullptr) return true;
+  float pointer_x = 0.0f;
+  float pointer_y = 0.0f;
+  const bool has_pointer =
+      host->input.pointer_pos != nullptr &&
+      host->input.pointer_pos(&pointer_x, &pointer_y);
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+  if (host->memory_ext.output_size != nullptr) {
+    host->memory_ext.output_size(host->memory_ext.ctx, &width, &height);
+  }
+  const bool left = (buttons & PENGVIN_MOUSE_LEFT) != 0;
+  std::lock_guard<std::mutex> lock(linux_->mutex);
+  if (width == 0 || height == 0) {
+    width = linux_->output_width;
+    height = linux_->output_height;
+  }
+  const MenuLayout layout =
+      LayoutFor(static_cast<float>(width), static_cast<float>(height));
+  const float design_x =
+      has_pointer ? (pointer_x - layout.x) / layout.scale : 0.0f;
+  const float design_y =
+      has_pointer ? (pointer_y - layout.y) / layout.scale : 0.0f;
+  Screen& screen = linux_->screen;
+  const bool pressed = left && !linux_->left_down;
+  linux_->left_down = left;
+  if (pressed && has_pointer) {
+    const int row = race_ai::menu::RowAt(screen, design_x, design_y);
+    linux_->dragging = row >= 0;
+    const race_ai::core::LiveMenuConfig next = race_ai::menu::Click(
+        &screen, design_x, design_y, false, Defaults());
+    LinuxChangeLocked(next);
+  } else if (left && linux_->dragging && has_pointer) {
+    const race_ai::core::LiveMenuConfig next = race_ai::menu::Click(
+        &screen, design_x, design_y, true, Defaults());
+    LinuxChangeLocked(next);
+  }
+  if (!left) linux_->dragging = false;
+  return true;
+}
+
+void IngameMenuRuntime::OnHostShutdown() { Stop(); }
+
+#endif  // RACE_AI_WINDOWS

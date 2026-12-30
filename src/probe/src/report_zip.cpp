@@ -190,7 +190,7 @@ void Deflater::Block(const std::uint8_t* data, std::size_t size, bool last,
 bool WriteZip(const std::filesystem::path& path,
               const std::vector<ZipEntry>& entries, std::uint64_t* bytes) {
   std::filesystem::path partial = path;
-  partial += L".tmp";
+  partial += ".tmp";
   std::error_code error;
   std::uint64_t written = 0;
   bool good = false;
@@ -198,7 +198,11 @@ bool WriteZip(const std::filesystem::path& path,
     std::ofstream zip(partial, std::ios::binary | std::ios::trunc);
     const std::time_t now = std::time(nullptr);
     std::tm when{};
+#ifdef _WIN32
     gmtime_s(&when, &now);
+#else
+    gmtime_r(&now, &when);
+#endif
     const auto time = static_cast<std::uint32_t>(
         when.tm_hour << 11 | when.tm_min << 5 | when.tm_sec / 2);
     const auto date = static_cast<std::uint32_t>(

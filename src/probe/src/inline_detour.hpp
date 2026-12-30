@@ -1,5 +1,7 @@
 #pragma once
 
+#include "race_ai/probe/platform.hpp"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -71,9 +73,9 @@ class InlineDetour final {
   }
 
  private:
-  static bool __cdecl Gateway(void* self, void* original_arg0,
-                             void* original_arg1,
-                             const void* capture_base) noexcept;
+  static bool RACE_AI_CDECL Gateway(void* self, void* original_arg0,
+                                    void* original_arg1,
+                                    const void* capture_base) noexcept;
 
   void* site_ = nullptr;
   void* gateway_ = nullptr;

@@ -1,8 +1,7 @@
 #include "problem_report.hpp"
 
+#include "race_ai/probe/platform.hpp"
 #include "report_zip.hpp"
-
-#include <windows.h>
 
 #include <system_error>
 #include <vector>
@@ -40,7 +39,7 @@ std::string About(const std::string& version, const std::string& stamp) {
 }  // namespace
 
 fs::path RecordingFolder(const fs::path& data) {
-  return data / L"reports" / L"recording";
+  return data / "reports" / "recording";
 }
 
 bool Prepare(const fs::path& data) {
@@ -83,7 +82,7 @@ Result Pack(const fs::path& data, const std::string& version,
     entries.push_back({std::string("race_ai/") + name, data / name, {}});
   }
   result.name = "formula-gta-report-" + stamp + ".zip";
-  if (!WriteZip(data / L"reports" / result.name, entries, &result.bytes)) {
+  if (!WriteZip(data / "reports" / result.name, entries, &result.bytes)) {
     return result;
   }
   result.made = true;
@@ -103,7 +102,7 @@ bool Packer::Start(const fs::path& data, const std::string& version,
   busy_.store(true, std::memory_order_release);
   try {
     thread_ = std::thread([this, data, version, stamp] {
-      SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+      race_ai::probe::platform::LowerThreadPriority();
       try {
         result_ = Pack(data, version, stamp);
       } catch (...) {

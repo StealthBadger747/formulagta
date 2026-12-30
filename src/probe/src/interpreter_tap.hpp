@@ -1,5 +1,7 @@
 #pragma once
 
+#include "race_ai/probe/platform.hpp"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -32,7 +34,7 @@ class InterpreterTap final {
   }
 
  private:
-  static void __cdecl Dispatch(void* call_context, void* handler) noexcept;
+  static void RACE_AI_CDECL Dispatch(void* call_context, void* handler) noexcept;
 
   inline static std::atomic<InterpreterTap*> current_{nullptr};
   std::uint8_t* site_ = nullptr;

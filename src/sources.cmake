@@ -32,6 +32,7 @@ set(race_ai_probe_core_sources
   probe/src/build_identity.cpp
   probe/src/native_config_trace.cpp
   probe/src/native_trace.cpp
+  probe/src/platform.cpp
   probe/src/script_registry.cpp
 )
 set(race_ai_probe_sources

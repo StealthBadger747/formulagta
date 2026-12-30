@@ -1,6 +1,7 @@
 name: Build
 
-# Every push is built and packed. A tag v<version> also makes a draft release, which is published by hand after it was raced.
+# Every push is built and packed for Windows and Linux/PengVIn. A tag v<version>
+# also makes a draft release, which is published by hand after it was raced.
 on:
   push:
     branches: [main]
@@ -10,13 +11,23 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - run: cmake -S src -B build -A x64
-      - run: cmake --build build --config Release --parallel
+      - name: Configure
+        run: cmake -S src -B build -A x64
+      - name: Build
+        run: cmake --build build --config Release --parallel
       - name: Pack
         run: |
           if ($env:GITHUB_REF_TYPE -eq 'tag') { python tools/pack.py build/Release/race_ai.dll --tag $env:GITHUB_REF_NAME }
@@ -25,18 +36,82 @@ jobs:
         with:
           name: package
           path: dist
+          retention-days: 14
+          if-no-files-found: error
+
+  build-pengvin:
+    # Keep the release binary on Ubuntu 24.04 (glibc 2.39, GCC 13): PengVIn's
+    # published baseline is glibc 2.39+, and building on 26.04 (glibc 2.43,
+    # GCC 15) can require newer runtime symbol versions than SteamOS, Bazzite,
+    # Fedora and Ubuntu 24.04 systems carry. A 26.04 compile-only check can be
+    # added separately without shipping its binary.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - uses: actions/checkout@v7
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ${{ runner.os }}-ccache-${{ hashFiles('src/**', 'src/CMakeLists.txt') }}
+          restore-keys: ${{ runner.os }}-ccache-
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ccache
+      - name: Configure
+        run: >-
+          cmake -S src -B build -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Check native mod binary
+        run: |
+          file build/race_ai.so
+          ldd build/race_ai.so
+          if ldd build/race_ai.so | grep -q 'not found'; then
+            echo 'race_ai.so has an unresolved shared library' >&2
+            exit 1
+          fi
+          exports="$(nm -D --defined-only build/race_ai.so | awk '{print $3}')"
+          if [ "$exports" != "pengvin_mod_entry" ]; then
+            echo "unexpected exported symbols: $exports" >&2
+            exit 1
+          fi
+          if nm -D build/race_ai.so | grep -q ' u '; then
+            echo 'race_ai.so contains GNU unique symbols' >&2
+            exit 1
+          fi
+      - name: Pack PengVIn package
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then python3 tools/pack_pengvin.py build/race_ai.so --tag "$GITHUB_REF_NAME"
+          else python3 tools/pack_pengvin.py build/race_ai.so
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-pengvin
+          path: dist
+          retention-days: 14
           if-no-files-found: error
 
   draft:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
+    needs: [build, build-pengvin]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: package
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-pengvin
           path: dist
       - name: Draft release
         env:

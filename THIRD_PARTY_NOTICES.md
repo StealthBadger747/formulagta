@@ -12,3 +12,10 @@ Formula GTA uses methods learned from the public source of worldsmith, by worlds
 how a mod is loaded, how the game build is recognised and how the game's own functions are reached.
 https://gitlab.com/WorldSmithVI/WorldSmithTrainerVI (GPL-3.0-or-later)
 No art from worldsmith is used.
+
+PengVIn native mod ABI header
+-----------------------------
+src/third_party/pengvin/pengvin_mod.h is copied from PengVIn's `pengvin-mod` crate
+(crates/pengvin-mod/include/pengvin_mod.h) under the MIT License:
+Copyright (c) 2026 PengVIn contributors. The full MIT notice is kept at the top of
+the header.
