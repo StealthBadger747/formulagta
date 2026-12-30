@@ -22,6 +22,13 @@ class InterpreterTap final {
                const std::uint8_t* expected_site_bytes,
                std::size_t expected_size, Callback callback,
                std::string* error);
+  // The three steps of Install, as in InlineDetour.
+  bool Prepare(std::uint64_t interpreter_site,
+               const std::uint8_t* expected_site_bytes,
+               std::size_t expected_size, Callback callback,
+               std::string* error);
+  bool Write(const char** problem) noexcept;
+  bool Finish(bool written, const char* problem, std::string* error);
   bool Restore(std::string* error);
 
   bool installed() const noexcept {

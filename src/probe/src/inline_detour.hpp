@@ -55,6 +55,16 @@ class InlineDetour final {
                std::size_t expected_size, std::size_t patch_size,
                Callback callback, FloatingCallback floating_callback,
                std::string* error);
+  // Install in three steps, so that the threads stand still for the middle one
+  // only. Prepare does everything beforehand, and nothing reaches the gateway yet.
+  bool Prepare(void* site, const std::uint8_t* expected,
+               std::size_t expected_size, std::size_t patch_size,
+               Callback callback, FloatingCallback floating_callback,
+               std::string* error);
+  // Only while every other thread stands still. Asks for no memory.
+  bool Write(const char** problem) noexcept;
+  // Once they run again, whether Write went well or not or was never reached.
+  bool Finish(bool written, const char* problem, std::string* error);
   bool Restore(std::string* error);
 
   bool installed() const noexcept {

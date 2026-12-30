@@ -229,6 +229,22 @@ bool InlineDetour::Install(void* site, const std::uint8_t* expected,
                            std::size_t expected_size, std::size_t patch_size,
                            Callback callback, FloatingCallback floating_callback,
                            std::string* error) {
+  if (!Prepare(site, expected, expected_size, patch_size, callback,
+               floating_callback, error)) {
+    return false;
+  }
+  ThreadPause others;
+  const char* problem = "";
+  const bool written =
+      others.Stop(AddressOf(site_), patch_size_, &problem) && Write(&problem);
+  others.Resume();
+  return Finish(written, problem, error);
+}
+
+bool InlineDetour::Prepare(void* site, const std::uint8_t* expected,
+                           std::size_t expected_size, std::size_t patch_size,
+                           Callback callback, FloatingCallback floating_callback,
+                           std::string* error) {
   if (installed() || site == nullptr || expected == nullptr || callback == nullptr ||
       patch_size < 5 || expected_size < patch_size || expected_size > sizeof(expected_)) {
     *error = "invalid detour request";
@@ -280,15 +296,11 @@ bool InlineDetour::Install(void* site, const std::uint8_t* expected,
   expected_size_ = expected_size;
   patch_size_ = patch_size;
   std::memcpy(expected_, expected, expected_size);
+  return true;
+}
 
-  ThreadPause others;
-  const char* problem = "";
-  if (!others.Stop(site_address, patch_size, &problem)) {
-    *error = problem;
-    VirtualFree(gateway_, 0, MEM_RELEASE);
-    gateway_ = nullptr;
-    return false;
-  }
+bool InlineDetour::Write(const char** problem) noexcept {
+  const std::uint64_t site_address = AddressOf(site_);
   std::array<std::uint8_t, 32> replacement{};
   replacement.fill(0xcc);
   replacement[0] = 0xe9;
@@ -297,9 +309,13 @@ bool InlineDetour::Install(void* site, const std::uint8_t* expected,
   std::memcpy(replacement.data() + 1, &relative, sizeof(relative));
   active_.store(true, std::memory_order_release);
   const bool written = WriteProtected(site_address, replacement.data(),
-                                      patch_size, &problem);
+                                      patch_size_, problem);
   if (!written) active_.store(false, std::memory_order_release);
-  others.Resume();
+  return written;
+}
+
+bool InlineDetour::Finish(bool written, const char* problem,
+                          std::string* error) {
   if (!written) {
     *error = problem;
     VirtualFree(gateway_, 0, MEM_RELEASE);

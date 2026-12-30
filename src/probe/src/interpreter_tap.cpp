@@ -153,6 +153,22 @@ bool InterpreterTap::Install(std::uint64_t interpreter_site,
                              const std::uint8_t* expected_site_bytes,
                              std::size_t expected_size, Callback callback,
                              std::string* error) {
+  if (!Prepare(interpreter_site, expected_site_bytes, expected_size, callback,
+               error)) {
+    return false;
+  }
+  ThreadPause others;
+  const char* problem = "";
+  const bool written =
+      others.Stop(AddressOf(site_), expected_size_, &problem) && Write(&problem);
+  others.Resume();
+  return Finish(written, problem, error);
+}
+
+bool InterpreterTap::Prepare(std::uint64_t interpreter_site,
+                             const std::uint8_t* expected_site_bytes,
+                             std::size_t expected_size, Callback callback,
+                             std::string* error) {
   if (installed() || expected_site_bytes == nullptr || callback == nullptr ||
       expected_size < kPatchOffset + kPatchSize || expected_size > sizeof(expected_)) {
     *error = "invalid interpreter tap request";
@@ -198,26 +214,25 @@ bool InterpreterTap::Install(std::uint64_t interpreter_site,
   current_.store(this, std::memory_order_release);
   expected_size_ = expected_size;
   std::memcpy(expected_, expected_site_bytes, expected_size);
+  return true;
+}
 
-  ThreadPause others;
-  const char* problem = "";
-  if (!others.Stop(interpreter_site, expected_size, &problem)) {
-    *error = problem;
-    VirtualFree(gateway_, 0, MEM_RELEASE);
-    gateway_ = nullptr;
-    return false;
-  }
+bool InterpreterTap::Write(const char** problem) noexcept {
   std::uint8_t replacement[kPatchSize] = {};
   replacement[0] = 0xe9;
-  const std::uint64_t patch_site = interpreter_site + kPatchOffset;
+  const std::uint64_t patch_site = AddressOf(site_) + kPatchOffset;
   const std::int32_t relative =
       static_cast<std::int32_t>(AddressOf(gateway_) - (patch_site + 5));
   std::memcpy(replacement + 1, &relative, sizeof(relative));
   active_.store(true, std::memory_order_release);
   const bool written =
-      WriteCode(patch_site, replacement, sizeof(replacement), &problem);
+      WriteCode(patch_site, replacement, sizeof(replacement), problem);
   if (!written) active_.store(false, std::memory_order_release);
-  others.Resume();
+  return written;
+}
+
+bool InterpreterTap::Finish(bool written, const char* problem,
+                            std::string* error) {
   if (!written) {
     *error = problem;
     VirtualFree(gateway_, 0, MEM_RELEASE);
