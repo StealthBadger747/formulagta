@@ -188,6 +188,9 @@ void DrawPanel(float height, const char* version, Canvas* canvas) {
                false);
 }
 
+constexpr char kOffText[] =
+    "Formula GTA is off: it does not recognise this game (made for build 1.0.2.1).";
+
 constexpr const char* kCrashChoices[kCrashChoiceCount] = {
     "Report it on GitHub", "Not now", "Don't ask again"};
 constexpr float kCrashFirst = 318.0f;
@@ -325,7 +328,9 @@ void Draw(const Screen& screen, const char* version, Canvas* canvas) {
   const core::LiveMenuConfig& state = screen.state;
   const float height = PanelHeight(screen);
   DrawPanel(height, version, canvas);
-  if (!screen.course.empty()) {
+  if (screen.off) {
+    canvas->Text(kOffText, kLeft, 82.0f, 17.0f, kBad, 0, false);
+  } else if (!screen.course.empty()) {
     canvas->Text(screen.course.c_str(), kLeft, 82.0f, 17.0f, kAccent, 0, false);
   }
 
@@ -513,8 +518,11 @@ void DrawCrash(const CrashScreen& screen, const char* version, Canvas* canvas) {
   const std::string file =
       screen.file.empty() ? "" : "Saved in race_ai\\reports: " + screen.file;
   canvas->Text(screen.status.empty() ? file.c_str() : screen.status.c_str(),
-               kLeft, foot + 40.0f, 17.0f,
+               kLeft, foot + (screen.off ? 32.0f : 40.0f), 17.0f,
                screen.status_is_error ? kBad : kAccent, 0, false);
+  if (screen.off) {
+    canvas->Text(kOffText, kLeft, foot + 54.0f, 17.0f, kBad, 0, false);
+  }
 }
 
 }  // namespace race_ai::menu

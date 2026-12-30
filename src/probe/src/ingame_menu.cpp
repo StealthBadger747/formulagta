@@ -272,7 +272,8 @@ struct IngameMenuRuntime::Window {
     screen.tweaks_open = tweaks_open;
     screen.state = owner->Snapshot();
     screen.course = owner->CourseStatus();
-    screen.status = kReadyText;
+    TellOff();
+    if (!screen.off) screen.status = kReadyText;
     screen.recording = owner->report_wanted();
     if (screen.recording) TellReport();
     return Appear();
@@ -289,6 +290,7 @@ struct IngameMenuRuntime::Window {
     crash.where = facts.where;
     crash.ours = facts.ours;
     crash.file = CrashZip().filename().string();
+    TellOff();
     answers_from = GetTickCount64() + kNoAnswerMs;
     return Appear();
   }
@@ -386,6 +388,15 @@ struct IngameMenuRuntime::Window {
                             "then submit it."
                           : "Could not open your browser. The file is in "
                             "race_ai\\reports.";
+    dirty = true;
+  }
+
+  // Says that the mod is off, or no longer.
+  void TellOff() {
+    const bool off = owner->off_.load(std::memory_order_acquire);
+    bool& shown = asking ? crash.off : screen.off;
+    if (off == shown) return;
+    shown = off;
     dirty = true;
   }
 
@@ -722,6 +733,7 @@ void IngameMenuRuntime::ThreadMain() {
           if (!open()) continue;  // That was an answer.
         }
         window.TellOpened();
+        window.TellOff();
         if (!window.asking && report_news_.load(std::memory_order_acquire) !=
             window.report_seen) {
           window.TellReport();
