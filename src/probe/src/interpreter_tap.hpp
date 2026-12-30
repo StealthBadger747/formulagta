@@ -22,6 +22,13 @@ class InterpreterTap final {
                const std::uint8_t* expected_site_bytes,
                std::size_t expected_size, Callback callback,
                std::string* error);
+  // The three steps of Install, as in InlineDetour.
+  bool Prepare(std::uint64_t interpreter_site,
+               const std::uint8_t* expected_site_bytes,
+               std::size_t expected_size, Callback callback,
+               std::string* error);
+  bool Write(const char** problem) noexcept;
+  bool Finish(bool written, const char* problem, std::string* error);
   bool Restore(std::string* error);
 
   bool installed() const noexcept {
@@ -40,6 +47,8 @@ class InterpreterTap final {
   Callback callback_ = nullptr;
   std::uint8_t expected_[32] = {};
   std::size_t expected_size_ = 0;
+  // What the gateway's unwind data counts from, or 0 if it has none.
+  std::uint64_t unwind_base_ = 0;
   std::atomic<bool> active_{false};
   std::atomic<bool> installed_{false};
   std::atomic<std::uint32_t> in_flight_{0};
