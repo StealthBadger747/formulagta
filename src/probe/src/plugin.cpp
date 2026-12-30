@@ -5408,8 +5408,10 @@ std::uint64_t FindGameImage(PeEvidence* found_evidence, LogFile* log,
     PeEvidence evidence;
     if (ReadLivePe(base, &evidence)) {
       ++*candidate_count;
-      if (evidence.image_size >= 0x0a000000u && evidence.image_size <= 0x0c000000u &&
-          log != nullptr) {
+      const bool worth_a_line = evidence.image_size >= 0x0a000000u &&
+                                evidence.image_size <= 0x0c000000u &&
+                                log != nullptr;
+      if (worth_a_line) {
         char guid[33] = {};
         for (int i = 0; i < 16; ++i) {
           std::snprintf(guid + 2 * i, 3, "%02x", evidence.code_view_guid[i]);
@@ -5429,6 +5431,10 @@ std::uint64_t FindGameImage(PeEvidence* found_evidence, LogFile* log,
       if (code_view_ok && MatchesBuildFingerprints(base)) {
         *found_evidence = evidence;
         return base;
+      }
+      if (worth_a_line) {
+        log->Line(code_view_ok ? "build_refused reason=code"
+                               : "build_refused reason=codeview");
       }
     }
   }
