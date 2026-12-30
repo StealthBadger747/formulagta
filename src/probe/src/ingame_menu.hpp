@@ -26,6 +26,8 @@ class IngameMenuRuntime final {
   void SetDefaults(const race_ai::core::LiveMenuConfig& defaults);
   // Which course is being raced and who is driving it.
   void SetCourseStatus(const std::string& status);
+  // The mod does nothing, because this is not the game it was made for.
+  void SetOff(bool off) noexcept { off_.store(off, std::memory_order_release); }
 
   // The player wants races recorded for a problem report. Off at every start.
   [[nodiscard]] bool report_wanted() const noexcept {
@@ -88,4 +90,5 @@ class IngameMenuRuntime final {
   std::atomic<bool> report_wanted_{false};
   std::atomic<std::uint64_t> report_news_{0};
   std::atomic<bool> crash_waiting_{false};
+  std::atomic<bool> off_{false};
 };

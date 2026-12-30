@@ -38,6 +38,8 @@ struct Screen {
   // at every start of the game.
   bool recording = false;
   std::string course;
+  // The mod does nothing, because this is not the game it was made for.
+  bool off = false;
   std::string status;
   bool status_is_error = false;
 };
@@ -83,6 +85,7 @@ struct CrashScreen {
   std::string where;
   bool ours = false;  // The mod's code was on the way there.
   std::string file;   // The zip in the folder reports, or empty.
+  bool off = false;   // As on the settings screen.
   std::string status;
   bool status_is_error = false;
 };

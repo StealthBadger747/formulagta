@@ -5367,8 +5367,10 @@ bool ReadLivePe(std::uint64_t base, PeEvidence* evidence) {
   return true;
 }
 
+// `refused` tells that something as big as the game is there, but is not the
+// build this mod is made for.
 std::uint64_t FindGameImage(PeEvidence* found_evidence, LogFile* log,
-                            std::size_t* candidate_count) {
+                            std::size_t* candidate_count, bool* refused) {
   std::vector<std::uint64_t> candidates;
   std::array<HMODULE, 2048> modules{};
   DWORD needed = 0;
@@ -5408,10 +5410,9 @@ std::uint64_t FindGameImage(PeEvidence* found_evidence, LogFile* log,
     PeEvidence evidence;
     if (ReadLivePe(base, &evidence)) {
       ++*candidate_count;
-      const bool worth_a_line = evidence.image_size >= 0x0a000000u &&
-                                evidence.image_size <= 0x0c000000u &&
-                                log != nullptr;
-      if (worth_a_line) {
+      const bool as_big = evidence.image_size >= 0x0a000000u &&
+                          evidence.image_size <= 0x0c000000u;
+      if (as_big && log != nullptr) {
         char guid[33] = {};
         for (int i = 0; i < 16; ++i) {
           std::snprintf(guid + 2 * i, 3, "%02x", evidence.code_view_guid[i]);
@@ -5432,7 +5433,8 @@ std::uint64_t FindGameImage(PeEvidence* found_evidence, LogFile* log,
         *found_evidence = evidence;
         return base;
       }
-      if (worth_a_line) {
+      if (as_big) *refused = true;
+      if (as_big && log != nullptr) {
         log->Line(code_view_ok ? "build_refused reason=code"
                                : "build_refused reason=codeview");
       }
@@ -6552,6 +6554,11 @@ DWORD WINAPI WorkerMain(void*) {
   ULONGLONG next_snapshot = GetTickCount64();
   ULONGLONG next_track_snapshot = GetTickCount64();
   ULONGLONG next_scan = 0;
+  // Since when every scan has refused a game. A game may still be unpacking its
+  // code, so the player is told only after a while.
+  constexpr ULONGLONG kTellOffAfterMs = 30000;
+  ULONGLONG refused_since = 0;
+  bool told_off = false;
   ULONGLONG next_overlay_attempt = 0;
   std::string last_overlay_error;
   bool overlay_script_running_logged = false;
@@ -6758,13 +6765,27 @@ DWORD WINAPI WorkerMain(void*) {
     if (game_base == 0 && loop_now >= next_scan) {
       std::size_t candidate_count = 0;
       log.Line("scan_begin");
-      game_base = FindGameImage(&evidence, &log, &candidate_count);
+      bool refused = false;
+      game_base = FindGameImage(&evidence, &log, &candidate_count, &refused);
       char scan_line[128];
       std::snprintf(scan_line, sizeof(scan_line),
                     "scan_complete pe_candidates=%zu build_match=%s",
                     candidate_count, game_base != 0 ? "true" : "false");
       log.Line(scan_line);
       next_scan = GetTickCount64() + 2000;
+      if (game_base != 0 || !refused) {
+        refused_since = 0;
+      } else if (refused_since == 0) {
+        refused_since = GetTickCount64();
+      }
+      const bool off = refused_since != 0 &&
+                       GetTickCount64() - refused_since >= kTellOffAfterMs;
+      if (off != told_off) {
+        told_off = off;
+        g_ingame_menu.SetOff(off);
+        log.Line(off ? "game_not_recognised told=true"
+                     : "game_not_recognised told=false");
+      }
       if (game_base != 0) {
         g_game_base.store(game_base, std::memory_order_release);
         race_ai::crash::SetGameKnown(true);
