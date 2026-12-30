@@ -5407,10 +5407,11 @@ bool ReadLivePe(std::uint64_t base, PeEvidence* evidence) {
   return true;
 }
 
-// `refused` tells that something as big as the game is there, but is not the
-// build this mod is made for.
+// `mismatch` tells what is wrong with something as big as the game that is not the
+// build this mod is made for. A good start has such images too, for a moment.
 std::uint64_t FindGameImage(PeEvidence* found_evidence, LogFile* log,
-                            std::size_t* candidate_count, bool* refused) {
+                            std::size_t* candidate_count,
+                            const char** mismatch) {
   std::vector<std::uint64_t> candidates;
   std::array<HMODULE, 2048> modules{};
   DWORD needed = 0;
@@ -5473,11 +5474,7 @@ std::uint64_t FindGameImage(PeEvidence* found_evidence, LogFile* log,
         *found_evidence = evidence;
         return base;
       }
-      if (as_big) *refused = true;
-      if (as_big && log != nullptr) {
-        log->Line(code_view_ok ? "build_refused reason=code"
-                               : "build_refused reason=codeview");
-      }
+      if (as_big) *mismatch = code_view_ok ? "code" : "codeview";
     }
   }
   return 0;
@@ -6594,10 +6591,10 @@ DWORD WINAPI WorkerMain(void*) {
   ULONGLONG next_snapshot = GetTickCount64();
   ULONGLONG next_track_snapshot = GetTickCount64();
   ULONGLONG next_scan = 0;
-  // Since when every scan has refused a game. A game may still be unpacking its
-  // code, so the player is told only after a while.
+  // Since when no scan has found the game, but something as big. Launchers have
+  // such copies while they start it, so the player is told only after a while.
   constexpr ULONGLONG kTellOffAfterMs = 30000;
-  ULONGLONG refused_since = 0;
+  ULONGLONG mismatch_since = 0;
   bool told_off = false;
   ULONGLONG next_overlay_attempt = 0;
   std::string last_overlay_error;
@@ -6805,26 +6802,30 @@ DWORD WINAPI WorkerMain(void*) {
     if (game_base == 0 && loop_now >= next_scan) {
       std::size_t candidate_count = 0;
       log.Line("scan_begin");
-      bool refused = false;
-      game_base = FindGameImage(&evidence, &log, &candidate_count, &refused);
+      const char* mismatch = nullptr;
+      game_base = FindGameImage(&evidence, &log, &candidate_count, &mismatch);
       char scan_line[128];
       std::snprintf(scan_line, sizeof(scan_line),
                     "scan_complete pe_candidates=%zu build_match=%s",
                     candidate_count, game_base != 0 ? "true" : "false");
       log.Line(scan_line);
       next_scan = GetTickCount64() + 2000;
-      if (game_base != 0 || !refused) {
-        refused_since = 0;
-      } else if (refused_since == 0) {
-        refused_since = GetTickCount64();
+      if (game_base != 0 || mismatch == nullptr) {
+        mismatch_since = 0;
+      } else if (mismatch_since == 0) {
+        mismatch_since = GetTickCount64();
       }
-      const bool off = refused_since != 0 &&
-                       GetTickCount64() - refused_since >= kTellOffAfterMs;
+      const bool off = mismatch_since != 0 &&
+                       GetTickCount64() - mismatch_since >= kTellOffAfterMs;
       if (off != told_off) {
         told_off = off;
         g_ingame_menu.SetOff(off);
-        log.Line(off ? "game_not_recognised told=true"
-                     : "game_not_recognised told=false");
+        char told_line[96];
+        std::snprintf(told_line, sizeof(told_line),
+                      "game_not_recognised told=%s mismatch=%s",
+                      off ? "true" : "false",
+                      mismatch != nullptr ? mismatch : "none");
+        log.Line(told_line);
       }
       if (game_base != 0) {
         g_game_base.store(game_base, std::memory_order_release);
