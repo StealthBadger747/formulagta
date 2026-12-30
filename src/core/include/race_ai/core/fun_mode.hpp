@@ -10,7 +10,7 @@ namespace race_ai::core {
 
 struct FunModeOptions {
   // The most lap time a driver ahead gives away on top of the difficulty's, as a
-  // share of a lap.
+  // share of a lap, while he is not far up the road (far_loss).
   double most_loss = 0.10;
   // The first driver ahead of the player waits for him, the next one this many
   // seconds further up the road, and so on, so that he catches them one by one.
@@ -25,6 +25,13 @@ struct FunModeOptions {
   double close_share = 0.5;
   double close_sec = 1.0;
   double full_from_sec = 3.0;
+  // A driver far up the road gives away more than that, so that the field closes
+  // up and the player can come back from a crash: nothing extra up to
+  // far_from_sec ahead of him, rising to far_loss from far_full_sec on. This
+  // counts for everybody out there, however many are in between.
+  double far_loss = 0.20;
+  double far_from_sec = 5.0;
+  double far_full_sec = 8.0;
   // Once the player is past, a driver takes this long to be back at his own
   // pace, however much he gave away. At once, and he is past again in the next
   // corner.

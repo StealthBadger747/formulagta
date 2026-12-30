@@ -961,6 +961,9 @@ class TrackGuideRuntime final {
       options.close_sec = tuning.fun_close_sec;
       options.full_from_sec = tuning.fun_full_from_sec;
       options.release_sec = tuning.fun_release_sec;
+      options.far_loss = tuning.fun_far_loss;
+      options.far_from_sec = tuning.fun_far_from_sec;
+      options.far_full_sec = tuning.fun_far_full_sec;
       // Only where skill is the pace and nothing else; anywhere else a driver
       // who waits would also handle his car worse.
       fun_loss = fun_mode_.See(

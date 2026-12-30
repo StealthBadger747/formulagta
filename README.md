@@ -140,6 +140,8 @@ For close races rather than fair ones. It keeps the game's rubber banding off an
 - **Drivers ahead of you ease off** until you catch them, one after the other. They brake earlier and corner more slowly, as on a
   lower difficulty, by up to about 10% of a lap, and by half as much once you are right behind them. How much that comes to
   differs from course to course.
+- **Drivers far ahead ease off twice as much.** From 5 seconds up the road it rises, up to about 20% of a lap from 8 seconds on,
+  so that the field closes up and you can come back from a crash. Once they are within reach they race as above.
 - **Drivers behind you** race at the difficulty you chose. They are never sped up to reach you.
 - **Drivers you pass** get back up to speed over about 25 seconds, so that you have a moment to get away.
 
@@ -147,7 +149,7 @@ It cannot slow *you* down: if you are quicker than the difficulty, you still dri
 you or a little quicker. It works where the mod drives your opponents, which leaves out dirt races, motorcycles and courses it is
 still learning; there it only keeps the rubber banding off. Verstappen mode comes first when both are on.
 
-What the mod learns stays clean: races in Fun mode never count against a course it learned. The amounts are the seven settings
+What the mod learns stays clean: races in Fun mode never count against a course it learned. The amounts are the ten settings
 that begin with `fun` in `race_ai/track_guide.json`.
 
 ## Courses

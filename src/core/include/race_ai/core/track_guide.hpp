@@ -383,6 +383,9 @@ struct TrackGuideConfig {
   double fun_close_sec = 1.0;
   double fun_full_from_sec = 3.0;
   double fun_release_sec = 25.0;
+  double fun_far_loss = 0.20;
+  double fun_far_from_sec = 5.0;
+  double fun_far_full_sec = 8.0;
   // Where our drivers do not race: how far the game's own ones are held to the
   // speed at which they can still fall in behind a car ahead, 0 to 1. Only ever
   // lowers the speed the game asks them for (RoadManners).

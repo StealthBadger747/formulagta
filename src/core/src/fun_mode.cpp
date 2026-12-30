@@ -124,7 +124,8 @@ double FunMode::See(std::uint64_t id, double s, double now_sec, bool together,
     car->placed = true;
   }
   const double most = std::clamp(options.most_loss, 0.0, 1.0);
-  if (!on || !(most > 0.0)) {
+  const double far_loss = std::clamp(options.far_loss, 0.0, 1.0);
+  if (!on || !(std::max(most, far_loss) > 0.0)) {
     car->held = car->loss = car->passed_at = 0.0;
     return 0.0;
   }
@@ -149,8 +150,13 @@ double FunMode::See(std::uint64_t id, double s, double now_sec, bool together,
     const double here = most * (close + (1.0 - close) * away);
     car->held =
         std::clamp(car->held + kLossPerGapSec * too_far * dt, 0.0, here);
+    const double far =
+        std::clamp((car->gap_sec - options.far_from_sec) /
+                       std::max(0.1, options.far_full_sec - options.far_from_sec),
+                   0.0, 1.0);
     const double wanted =
-        std::clamp(car->held + kLossPerGap * too_far, 0.0, here);
+        std::max(std::clamp(car->held + kLossPerGap * too_far, 0.0, here),
+                 far * far_loss);
     car->loss +=
         std::clamp(wanted - car->loss, -kChangePerSec * dt, kChangePerSec * dt);
     car->passed_at = car->loss;
@@ -160,7 +166,7 @@ double FunMode::See(std::uint64_t id, double s, double now_sec, bool together,
     // Should he get past again, he goes on from here.
     car->held = std::min(car->held, car->loss);
   }
-  car->loss = std::min(car->loss, most);
+  car->loss = std::min(car->loss, std::max(most, far_loss));
   return car->loss;
 }
 

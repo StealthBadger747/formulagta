@@ -32,8 +32,10 @@ Press F12 in the game. Arrow keys choose and change, R resets, F12 closes.
                         on the straights, by just enough to come close to the best
                         the car could do. Needs catch-up disabled.
   Fun mode              For close races: drivers ahead of you ease off until you
-                        catch them, by up to about 10% of a lap. Those behind keep
-                        the pace of the difficulty. Nobody gets extra speed or grip.
+                        catch them, by up to about 10% of a lap, and by up to 20%
+                        while they are far ahead, so that you can come back from a
+                        crash. Those behind keep the pace of the difficulty. Nobody
+                        gets extra speed or grip.
                         Only where the mod drives your opponents.
   Difficulty            Very Easy, Easy, Medium (the start) or Hard. Hard is as fast
                         as the drivers get in honest cars. A lap takes about 2%
