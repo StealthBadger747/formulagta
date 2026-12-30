@@ -10,6 +10,9 @@
   whether you want to report it, which opens a filled-in form on GitHub in your browser. The mod itself still sends nothing.
 - When something goes wrong inside a function the mod has hooked, the game's own error handling gets to deal with it again.
   Before, the game could close although it would have coped.
+- Formula GTA leaves the place in the game alone that VISE hooks, and shares others with mods that were there first. So both
+  should run, whichever loads first. Before, VISE could not run its scripts properly when Formula GTA was first, and Formula
+  GTA did nothing at all when VISE was (#3).
 
 ## 1.0.0-rc.1
 

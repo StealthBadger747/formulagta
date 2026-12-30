@@ -2719,10 +2719,15 @@ class ModeARing final {
   std::uint64_t dropped_ = 0;
 };
 
+// The script interpreter. Several mods hook its first bytes and insist on
+// finding them as the game has them, so they stay as they are.
 constexpr std::uint64_t kScriptTickRva = 0x03DE2550u;
 constexpr std::uint8_t kScriptTickPrologue[19] = {
     0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57,
     0x55, 0x53, 0x48, 0x81, 0xec, 0xd8, 0x04, 0x00, 0x00};
+// The game's only way into it is this jump, which our hook takes instead.
+constexpr std::uint64_t kScriptTickJumpRva = 0x03DE2540u;
+constexpr std::uint8_t kScriptTickJump[5] = {0xe9, 0x0b, 0x00, 0x00, 0x00};
 constexpr std::uint64_t kNativeCallRva = 0x03DE7503u;
 constexpr std::uint8_t kNativeCallSequence[14] = {
     0x48, 0x8d, 0x8c, 0x24, 0xa8, 0x00, 0x00, 0x00,
@@ -5297,13 +5302,27 @@ constexpr CodeFingerprint kFingerprints[] = {
      sizeof(hook_sites::kVehicleScalarSetterPrologue)},
 };
 
-bool MatchesBuildFingerprints(std::uint64_t base) {
+// Another mod may have hooked some of these before us: then a jump stands there.
+// Anything else means another build, or one that is not all in memory yet.
+constexpr std::size_t kMostHookedFingerprints = 3;
+
+// `hooked`, if given, gets those places, for the log.
+bool MatchesBuildFingerprints(std::uint64_t base, std::string* hooked = nullptr) {
   std::uint8_t bytes[32] = {};
+  std::size_t jumps = 0;
   for (const CodeFingerprint& fingerprint : kFingerprints) {
-    if (!ReadProcessBlock(base + fingerprint.rva, bytes, fingerprint.size) ||
-        std::memcmp(bytes, fingerprint.bytes, fingerprint.size) != 0) {
+    const std::uint64_t address = base + fingerprint.rva;
+    if (!ReadProcessBlock(address, bytes, sizeof(bytes))) return false;
+    if (std::memcmp(bytes, fingerprint.bytes, fingerprint.size) == 0) continue;
+    if (++jumps > kMostHookedFingerprints ||
+        !InlineDetour::IsJump(address, bytes, sizeof(bytes))) {
       return false;
     }
+    if (hooked == nullptr) continue;
+    char place[24];
+    std::snprintf(place, sizeof(place), " 0x%llX",
+                  static_cast<unsigned long long>(fingerprint.rva));
+    *hooked += place;
   }
   return true;
 }
@@ -5910,6 +5929,11 @@ TrackGuideConfigRead LoadRuntimeTrackGuideConfig(
   } catch (...) {
     return TrackGuideConfigRead::kInvalid;
   }
+}
+
+// For the log: what stood where a hook went in.
+const char* Found(const InlineDetour& detour) {
+  return detour.before_a_jump() ? "another_mods_jump" : "matched";
 }
 
 DWORD WINAPI WorkerMain(void*) {
@@ -6770,17 +6794,24 @@ DWORD WINAPI WorkerMain(void*) {
     }
     if (game_base != 0 && !hook_attempted) {
       hook_attempted = true;
-      void* site = reinterpret_cast<void*>(game_base + kScriptTickRva);
+      std::string hooked;
+      MatchesBuildFingerprints(game_base, &hooked);
+      if (!hooked.empty()) {
+        log.Line(("hooked_by_another_mod_before_us rva=" + hooked.substr(1)).c_str());
+      }
+      void* site = reinterpret_cast<void*>(game_base + kScriptTickJumpRva);
+      const bool as_in_the_game =
+          std::memcmp(site, kScriptTickJump, sizeof(kScriptTickJump)) == 0;
       std::string error;
-      hook_ok = g_detour.Install(site, kScriptTickPrologue,
-                                 sizeof(kScriptTickPrologue),
-                                 sizeof(kScriptTickPrologue), &ObserveScriptTick,
+      hook_ok = g_detour.Install(site, kScriptTickJump, sizeof(kScriptTickJump),
+                                 sizeof(kScriptTickJump), &ObserveScriptTick,
                                  &error);
       char line[256];
       if (hook_ok) {
         std::snprintf(line, sizeof(line),
-                      "hook_installed rva=0x%llX bytes=19 expected_prologue=matched",
-                      static_cast<unsigned long long>(kScriptTickRva));
+                      "hook_installed rva=0x%llX bytes=5 expected=%s",
+                      static_cast<unsigned long long>(kScriptTickJumpRva),
+                      as_in_the_game ? "matched" : "another_mods_jump");
       } else {
         std::snprintf(line, sizeof(line), "hook_failed reason=%s", error.c_str());
       }
@@ -6834,9 +6865,10 @@ DWORD WINAPI WorkerMain(void*) {
         if (config_writer_ok) {
           std::snprintf(
               line, sizeof(line),
-              "config_writer_hook_installed rva=0x%llX bytes=%zu expected=matched",
+              "config_writer_hook_installed rva=0x%llX bytes=%zu expected=%s",
               static_cast<unsigned long long>(hook_sites::kConfigWriterRva),
-              sizeof(hook_sites::kConfigWriterPrologue));
+              sizeof(hook_sites::kConfigWriterPrologue),
+              Found(g_writer_detour));
         } else {
           std::snprintf(line, sizeof(line),
                         "config_writer_hook_failed reason=%s",
@@ -6853,8 +6885,9 @@ DWORD WINAPI WorkerMain(void*) {
         if (config_consumer_ok) {
           std::snprintf(
               line, sizeof(line),
-              "config_consumer_hook_installed rva=0x%llX bytes=8 expected=matched",
-              static_cast<unsigned long long>(kConfigConsumerRva));
+              "config_consumer_hook_installed rva=0x%llX bytes=8 expected=%s",
+              static_cast<unsigned long long>(kConfigConsumerRva),
+              Found(g_consumer_detour));
         } else {
           std::snprintf(line, sizeof(line),
                         "config_consumer_hook_failed reason=%s",
@@ -6876,9 +6909,10 @@ DWORD WINAPI WorkerMain(void*) {
       if (drive_command_ok) {
         std::snprintf(
             line, sizeof(line),
-            "drive_command_hook_installed rva=0x%llX bytes=%zu expected=matched",
+            "drive_command_hook_installed rva=0x%llX bytes=%zu expected=%s",
             static_cast<unsigned long long>(hook_sites::kDriveCommandRva),
-            sizeof(hook_sites::kDriveCommandPrologue));
+            sizeof(hook_sites::kDriveCommandPrologue),
+            Found(g_drive_command_detour));
       } else {
         std::snprintf(line, sizeof(line),
                       "drive_command_hook_failed reason=%s", error.c_str());
@@ -6898,9 +6932,10 @@ DWORD WINAPI WorkerMain(void*) {
       if (vehicle_limit_ok) {
         std::snprintf(
             line, sizeof(line),
-            "vehicle_limit_hook_installed rva=0x%llX bytes=%zu expected=matched",
+            "vehicle_limit_hook_installed rva=0x%llX bytes=%zu expected=%s",
             static_cast<unsigned long long>(hook_sites::kVehicleLimitSetterRva),
-            sizeof(hook_sites::kVehicleLimitSetterPrologue));
+            sizeof(hook_sites::kVehicleLimitSetterPrologue),
+            Found(g_vehicle_limit_detour));
       } else {
         std::snprintf(line, sizeof(line), "vehicle_limit_hook_failed reason=%s",
                       limit_error.c_str());
@@ -6917,9 +6952,10 @@ DWORD WINAPI WorkerMain(void*) {
       if (vehicle_scalar_ok) {
         std::snprintf(
             line, sizeof(line),
-            "vehicle_scalar_hook_installed rva=0x%llX bytes=%zu expected=matched",
+            "vehicle_scalar_hook_installed rva=0x%llX bytes=%zu expected=%s",
             static_cast<unsigned long long>(hook_sites::kVehicleScalarSetterRva),
-            sizeof(hook_sites::kVehicleScalarSetterPrologue));
+            sizeof(hook_sites::kVehicleScalarSetterPrologue),
+            Found(g_vehicle_scalar_detour));
       } else {
         std::snprintf(line, sizeof(line), "vehicle_scalar_hook_failed reason=%s",
                       scalar_error.c_str());
@@ -6939,10 +6975,11 @@ DWORD WINAPI WorkerMain(void*) {
       if (vehicle_entity_ok) {
         std::snprintf(
             line, sizeof(line),
-            "vehicle_entity_hook_installed rva=0x%llX bytes=%zu expected=matched",
+            "vehicle_entity_hook_installed rva=0x%llX bytes=%zu expected=%s",
             static_cast<unsigned long long>(
                 hook_sites::kVehicleMissionUpdateRva),
-            sizeof(hook_sites::kVehicleMissionUpdatePrologue));
+            sizeof(hook_sites::kVehicleMissionUpdatePrologue),
+            Found(g_vehicle_entity_detour));
       } else {
         std::snprintf(line, sizeof(line), "vehicle_entity_hook_failed reason=%s",
                       error.c_str());
@@ -6960,10 +6997,11 @@ DWORD WINAPI WorkerMain(void*) {
       if (ok_b) {
         std::snprintf(
             line, sizeof(line),
-            "vehicle_entity_b_hook_installed rva=0x%llX bytes=%zu expected=matched",
+            "vehicle_entity_b_hook_installed rva=0x%llX bytes=%zu expected=%s",
             static_cast<unsigned long long>(
                 hook_sites::kVehicleMissionUpdateBRva),
-            sizeof(hook_sites::kVehicleMissionUpdateBPrologue));
+            sizeof(hook_sites::kVehicleMissionUpdateBPrologue),
+            Found(g_vehicle_entity_b_detour));
       } else {
         std::snprintf(line, sizeof(line), "vehicle_entity_b_hook_failed reason=%s",
                       error_b.c_str());
@@ -6981,10 +7019,11 @@ DWORD WINAPI WorkerMain(void*) {
       if (ok_c) {
         std::snprintf(
             line, sizeof(line),
-            "vehicle_entity_c_hook_installed rva=0x%llX bytes=%zu expected=matched",
+            "vehicle_entity_c_hook_installed rva=0x%llX bytes=%zu expected=%s",
             static_cast<unsigned long long>(
                 hook_sites::kVehicleMissionUpdateCRva),
-            sizeof(hook_sites::kVehicleMissionUpdateCPrologue));
+            sizeof(hook_sites::kVehicleMissionUpdateCPrologue),
+            Found(g_vehicle_entity_c_detour));
       } else {
         std::snprintf(line, sizeof(line), "vehicle_entity_c_hook_failed reason=%s",
                       error_c.c_str());
@@ -7045,9 +7084,10 @@ DWORD WINAPI WorkerMain(void*) {
           std::snprintf(
               line, sizeof(line),
               "mode_a_hook_installed site=%zu rva=0x%llX bytes=%zu "
-              "expected=matched",
+              "expected=%s",
               index, static_cast<unsigned long long>(specs[index].rva),
-              specs[index].bytes);
+              specs[index].bytes,
+              Found(g_mode_a_detours[index]));
         } else {
           std::snprintf(
               line, sizeof(line),

@@ -34,6 +34,9 @@ struct OriginalEntryState {
 // The detour preserves the complete Windows x64 volatile and nonvolatile
 // register state, runs an integer-only callback on the hooked thread, replays
 // the replaced prologue, and jumps back. The callback must be allocation-free.
+// Where the site already begins with a jump, the game's own or that of another
+// mod that was there first, the detour goes in front of it and then leads where
+// the jump led, so both mods get their turn.
 class InlineDetour final {
  public:
   using Callback = void (*)(void* site, void* original_arg0,
@@ -69,19 +72,29 @@ class InlineDetour final {
   bool bypass_original() const noexcept {
     return bypass_original_.load(std::memory_order_acquire);
   }
+  // Installed in front of a jump that was already there.
+  bool before_a_jump() const noexcept { return before_a_jump_; }
+
+  // Whether these bytes, found at `site`, begin with a jump into code: what a
+  // function looks like after a mod has hooked it.
+  static bool IsJump(std::uint64_t site, const std::uint8_t* bytes,
+                     std::size_t size) noexcept;
 
  private:
   static bool __cdecl Gateway(void* self, void* original_arg0,
                              void* original_arg1,
                              const void* capture_base) noexcept;
+  bool TryInstall(void* site, const std::uint8_t* expected,
+                  std::size_t expected_size, std::size_t patch_size,
+                  std::string* error);
 
   void* site_ = nullptr;
   void* gateway_ = nullptr;
   Callback callback_ = nullptr;
   FloatingCallback floating_callback_ = nullptr;
-  std::uint8_t expected_[32] = {};
-  std::size_t expected_size_ = 0;
+  std::uint8_t expected_[32] = {};  // What stood there, for Restore.
   std::size_t patch_size_ = 0;
+  bool before_a_jump_ = false;
   std::atomic<bool> active_{false};
   std::atomic<bool> installed_{false};
   std::atomic<std::uint32_t> in_flight_{0};
