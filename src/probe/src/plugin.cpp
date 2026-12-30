@@ -2747,10 +2747,13 @@ constexpr std::uint8_t kScriptTickPrologue[19] = {
 // The game's only way into it is this jump, which our hook takes instead.
 constexpr std::uint64_t kScriptTickJumpRva = 0x03DE2540u;
 constexpr std::uint8_t kScriptTickJump[5] = {0xe9, 0x0b, 0x00, 0x00, 0x00};
-constexpr std::uint64_t kNativeCallRva = 0x03DE7503u;
+// Right behind the place where the interpreter calls functions of the game for a
+// script. The call itself, the 14 bytes before this, is another place that other
+// mods hook and want to find untouched.
+constexpr std::uint64_t kNativeCallRva = 0x03DE7511u;
 constexpr std::uint8_t kNativeCallSequence[14] = {
-    0x48, 0x8d, 0x8c, 0x24, 0xa8, 0x00, 0x00, 0x00,
-    0xc5, 0xf8, 0x77, 0x41, 0xff, 0xd7};
+    0x8b, 0x05, 0x15, 0x16, 0x02, 0x03, 0x49, 0x8b,
+    0x44, 0xc5, 0x00, 0x80, 0xb8, 0x08};
 constexpr std::uint64_t kConfigConsumerRva = 0x01751B20u;
 constexpr std::uint8_t kConfigConsumerPrologue[8] = {
     0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54};
@@ -6950,7 +6953,7 @@ DWORD RunWorker() {
       char line[256];
       if (native_ok) {
         std::snprintf(line, sizeof(line),
-                      "native_hook_installed rva=0x%llX bytes=14 patch_offset=8 expected=matched",
+                      "native_hook_installed rva=0x%llX bytes=6 expected=matched",
                       static_cast<unsigned long long>(kNativeCallRva));
       } else {
         std::snprintf(line, sizeof(line), "native_hook_failed reason=%s", error.c_str());
