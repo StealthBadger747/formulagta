@@ -2959,6 +2959,23 @@ void SetLive(std::uint64_t address, float value) noexcept {
   }
 }
 
+// The same, but only while it still holds `from`: the look and the write are one
+// step, so a number somebody else put there in the meantime stays.
+bool SwapLive(std::uint64_t address, float from, float to) noexcept {
+  if (address < 0x10000ull || address >= 0x00007fffffff0000ull) return false;
+  long from_bits = 0;
+  long to_bits = 0;
+  static_assert(sizeof(long) == sizeof(float));
+  std::memcpy(&from_bits, &from, sizeof(from));
+  std::memcpy(&to_bits, &to, sizeof(to));
+  __try {
+    return _InterlockedCompareExchange(reinterpret_cast<volatile long*>(address),
+                                       to_bits, from_bits) == from_bits;
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    return false;
+  }
+}
+
 // One part of a car: which column of the game's table names it, and where in the
 // list of stores its own is.
 struct CarPart {
@@ -3216,7 +3233,11 @@ class SpeedHelp final {
         now[0] != 0.0f || (now[1] != 0.0f && now[1] != slot->given)) {
       return 0.0f;
     }
-    if (now[1] != percent) SetLive(part + kCatchUpSpeedPercent, percent);
+    // The worker thread gets here too, while the game may hand the car's memory on.
+    if (now[1] != percent &&
+        !SwapLive(part + kCatchUpSpeedPercent, now[1], percent)) {
+      return 0.0f;
+    }
     slot->given = percent;
     return percent;
   }
@@ -3270,7 +3291,11 @@ class GearWatch final {
     if ((!calling && !recording) || visit.vehicle == 0) return;
     const std::uint64_t part = FindCarPart(visit.vehicle, kEnginePart);
     std::uint8_t bytes[race_ai::core::kGearboxBytes] = {};
-    if (part == 0 || !CopyLive(part + 0x10, bytes, sizeof(bytes))) return;
+    std::uint32_t entity = 0;
+    if (part == 0 || !CopyLive(part + 0x10, bytes, sizeof(bytes)) ||
+        !CopyLive(visit.vehicle + 0x9c, &entity, sizeof(entity))) {
+      return;
+    }
     const race_ai::core::GearboxReading box = race_ai::core::ReadGearbox(bytes);
     const bool known = box.known && box.owner == visit.vehicle;
     float ratios[2] = {};
@@ -3280,7 +3305,7 @@ class GearWatch final {
                box.gear + 1 < box.count ? sizeof(ratios) : sizeof(ratios[0]));
     }
     Lock lock(lock_);
-    Slot& slot = Find(visit.vehicle, qpc);
+    Slot& slot = Find(visit.vehicle, entity);
     const double dt = slot.qpc == 0 || qpc < slot.qpc
                           ? 0.0
                           : static_cast<double>(qpc - slot.qpc) / tsc_hz;
@@ -3311,7 +3336,13 @@ class GearWatch final {
                            static_cast<double>(qpc) / tsc_hz));
     race_ai::core::GearLimits limits{box.lowest, box.highest};
     if (known) {
-      if (!slot.held) slot.own = limits;
+      // A limit that is not the one we left there is the game's own.
+      if (!slot.held || box.lowest != slot.put.lowest) {
+        slot.own.lowest = box.lowest;
+      }
+      if (!slot.held || box.highest != slot.put.highest) {
+        slot.own.highest = box.highest;
+      }
       const race_ai::core::GearLimits wanted =
           input.holds ? race_ai::core::GearHold::Limits(input, slot.own)
                       : slot.own;
@@ -3326,6 +3357,7 @@ class GearWatch final {
       const bool held = !(wanted == slot.own);
       if (held && !slot.held) ++held_;
       slot.held = held;
+      slot.put = wanted;
       limits = wanted;
     }
     bool called = slot.caller.Observe(input) && his_turn;
@@ -3416,14 +3448,16 @@ class GearWatch final {
   static constexpr std::size_t kCapacity = 1024;
   struct Slot {
     std::uint64_t vehicle = 0;
+    std::uint32_t entity = 0;
     std::uint64_t qpc = 0;
     std::uint64_t recorded_qpc = 0;
     double radius = 0.0;
     bool called = false;
     race_ai::core::GearCaller caller;
     race_ai::core::StubbornBox stubborn;
-    // The gears the game allows, kept while he holds one.
+    // The gears the game allows, kept while he holds one, and those we put there.
     race_ai::core::GearLimits own;
+    race_ai::core::GearLimits put;
     bool held = false;
   };
   class Lock {
@@ -3439,19 +3473,25 @@ class GearWatch final {
     std::atomic_flag& flag_;
   };
 
-  Slot& Find(std::uint64_t vehicle, std::uint64_t qpc) noexcept {
+  // The game gives a later car the same address again. Its number tells them
+  // apart: the gears one car was allowed must not be put into the next.
+  Slot& Find(std::uint64_t vehicle, std::uint32_t entity) noexcept {
     Slot* oldest = &slots_[0];
     for (Slot& slot : slots_) {
-      if (slot.vehicle == vehicle) return slot;
+      if (slot.vehicle == vehicle) {
+        if (slot.entity == entity) return slot;
+        oldest = &slot;
+        break;
+      }
       // One who holds a gear is kept: he has to give it back.
       if (oldest->held ? !slot.held || slot.qpc < oldest->qpc
                        : !slot.held && slot.qpc < oldest->qpc) {
         oldest = &slot;
       }
     }
-    (void)qpc;
     *oldest = Slot{};
     oldest->vehicle = vehicle;
+    oldest->entity = entity;
     return *oldest;
   }
 
@@ -7392,9 +7432,9 @@ DWORD WINAPI WorkerMain(void*) {
       const float wetness =
           road_made_wet ? static_cast<float>(track_config.wet_road_test)
                         : -0.01f;
-      SetLive(g_game_base.load(std::memory_order_acquire) +
-                  hook_sites::kWetnessOverrideRva,
-              wetness);
+      if (game_base != 0) {
+        SetLive(game_base + hook_sites::kWetnessOverrideRva, wetness);
+      }
     }
     if (CarDataQueue::Car car; g_car_data_queue.Next(&car) && keep_logs) {
       if (!car_data) {
