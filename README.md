@@ -33,12 +33,12 @@ Now, for Claude's summary of our release:
 [What's new](#whats-new) · [Install](#install) · [Launchers](#launchers) · [Settings](#settings) · [Courses](#courses) · [Known limits](#known-limits) · [Report a problem](#something-wrong)
 
 > [!NOTE]
-> This is a **release candidate** for 1.0, for game build **1.0.2.1**. It runs in [ten launchers](#launchers). It has been raced
+> This is a **release candidate** for 1.1.0, for game build **1.0.2.1**. It runs in [ten launchers](#launchers). It has been raced
 > a lot, but only on one PC so far. If it misbehaves on yours, please [say so](#something-wrong).
 
 ## What's new
 
-**In the next version.** These are finished in the code here, but not in the 1.0.0-rc.1 download yet:
+**In 1.1.0-rc.1:**
 
 - **[Fun mode](#fun-mode)**, a new switch in the F12 window. Drivers ahead of you ease off until you catch them, and those far
   ahead ease off most. The field stays closer together, and a crash no longer has to end your race. Nobody gets extra speed or
@@ -46,13 +46,14 @@ Now, for Claude's summary of our release:
 - **Crash reports.** When the game crashes, the mod writes down what went wrong. At the next start it asks whether you want to
   report it, and if you do, opens a filled-in form on GitHub and the folder with the file to attach. The mod itself still sends
   nothing. [More about it](#something-wrong)
-- **A fix for some crashes.** When something goes wrong inside a function the mod has hooked, the game's own error handling gets
-  to deal with it again. Before, the game could close although it would have coped.
-- **Room for other mods.** Formula GTA and VISE got in each other's way, because both hooked the same place in the game. Now they
+- **Fewer crashes and freezes.** Closing the game no longer hangs because of the mod, an error inside the mod no longer takes the
+  game down, and a rare freeze at start-up has become far less likely. The [changelog](CHANGELOG.md) lists every fix.
+- **It says when it is off.** On a game build that the mod does not know it stays off, and the F12 window now says so.
+- **Room for other mods.** Formula GTA and VISE got in each other's way, because both hooked the same places in the game. Now they
   should run together, whichever loads first. That was tested outside the game so far: if you use both, please
   [say how it went](https://github.com/pancakeofwallst/formulagta/issues/3).
 
-To update once it is out, copy the new files over the old ones. Your settings and what the drivers have learned stay. All versions
+To update, copy the new files over the old ones. Your settings and what the drivers have learned stay. All versions
 are in the [changelog](CHANGELOG.md).
 
 ## What it does
