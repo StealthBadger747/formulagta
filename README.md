@@ -48,6 +48,9 @@ Now, for Claude's summary of our release:
   nothing. [More about it](#something-wrong)
 - **A fix for some crashes.** When something goes wrong inside a function the mod has hooked, the game's own error handling gets
   to deal with it again. Before, the game could close although it would have coped.
+- **Room for other mods.** Formula GTA and VISE got in each other's way, because both hooked the same place in the game. Now they
+  should run together, whichever loads first. That was tested outside the game so far: if you use both, please
+  [say how it went](https://github.com/pancakeofwallst/formulagta/issues/3).
 
 To update once it is out, copy the new files over the old ones. Your settings and what the drivers have learned stay. All versions
 are in the [changelog](CHANGELOG.md).

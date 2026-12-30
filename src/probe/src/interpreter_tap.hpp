@@ -31,6 +31,8 @@ class InterpreterTap final : public PreparedHook {
                std::string* error);
   bool Write(const char** problem) noexcept override;
   bool Finish(bool written, const char* problem, std::string* error) override;
+  // The interpreter's inside is no place that other mods hook, so no second look.
+  bool PrepareAgain(std::string*) override { return false; }
   CodeRange Replaced() const noexcept override;
   bool Restore(std::string* error);
 
