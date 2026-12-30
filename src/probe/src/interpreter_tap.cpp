@@ -65,12 +65,10 @@ bool WriteCode(std::uint64_t address, const std::uint8_t* bytes, std::size_t len
   // Every other process thread is suspended by the caller.
   std::memcpy(reinterpret_cast<void*>(address), bytes, length);
   FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(address), length);
+  // The new bytes are in place and run even if this fails. It must not count as
+  // a failure: the caller would free the gateway that they already jump to.
   DWORD ignored = 0;
-  if (VirtualProtect(reinterpret_cast<void*>(address), length, old_protect,
-                     &ignored) == FALSE) {
-    *error = "VirtualProtect could not restore page protection";
-    return false;
-  }
+  VirtualProtect(reinterpret_cast<void*>(address), length, old_protect, &ignored);
   return true;
 }
 
