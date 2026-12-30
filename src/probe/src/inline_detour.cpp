@@ -63,7 +63,8 @@ bool WriteProtected(std::uint64_t address, const std::uint8_t* bytes,
     return false;
   }
   // A 16-byte compare-exchange commits the first sixteen bytes as one
-  // operation. The remaining bytes are never executed after the jump lands.
+  // operation. The remaining bytes are never executed after the jump lands. On
+  // the way back they are, so there it takes the ThreadPause of the caller.
   if (length >= 16 && address % 16 == 0) {
     std::uint64_t replacement_lo = 0;
     std::uint64_t replacement_hi = 0;
@@ -95,12 +96,10 @@ bool WriteProtected(std::uint64_t address, const std::uint8_t* bytes,
     std::memcpy(reinterpret_cast<void*>(address), bytes, length);
   }
   FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(address), length);
+  // The new bytes are in place and run even if this fails. It must not count as
+  // a failure: the caller would free the gateway that they already jump to.
   DWORD ignored = 0;
-  if (VirtualProtect(reinterpret_cast<void*>(address), length, old_protect,
-                     &ignored) == FALSE) {
-    *error = "VirtualProtect could not restore page protection";
-    return false;
-  }
+  VirtualProtect(reinterpret_cast<void*>(address), length, old_protect, &ignored);
   return true;
 }
 
