@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <thread>
 
@@ -34,6 +35,13 @@ class IngameMenuRuntime final {
   void EndReport() { report_wanted_.store(false, std::memory_order_release); }
   // How it stands with that, for the line at the bottom.
   void SetReportStatus(const std::string& status, bool failed);
+
+  // The game crashed last time: asks, once its picture is there, whether the
+  // player wants to report it. `log` is what was written down, `zip` the file
+  // for the report, or empty.
+  void AskAboutCrash(const std::string& log, const std::filesystem::path& zip);
+  // With this file beside the settings nobody is asked.
+  static constexpr wchar_t kDoNotAsk[] = L"no_crash_question.flag";
 
   // Starts and stops the screen's thread. Not from DllMain.
   bool Start(HMODULE module, std::string* error);
@@ -68,6 +76,8 @@ class IngameMenuRuntime final {
   std::wstring storage_path_;
   std::string report_status_;
   bool report_failed_ = false;
+  std::string crash_log_;
+  std::filesystem::path crash_zip_;
 
   HMODULE module_ = nullptr;
   std::thread thread_;
@@ -77,4 +87,5 @@ class IngameMenuRuntime final {
   std::atomic<std::uint64_t> saves_{0};
   std::atomic<bool> report_wanted_{false};
   std::atomic<std::uint64_t> report_news_{0};
+  std::atomic<bool> crash_waiting_{false};
 };

@@ -6,6 +6,10 @@
   much, so that you can come back from a crash. Those behind keep the pace of the difficulty. Nobody gets extra speed or
   grip. Races driven with it are left out when the mod judges whether its drivers are quick enough on a course it
   learned, and eased corners are left out of what it learns about a car's grip.
+- When the game crashes, the mod writes down what happened and where. At the next start it packs that into one zip and asks
+  whether you want to report it, which opens a filled-in form on GitHub in your browser. The mod itself still sends nothing.
+- When something goes wrong inside a function the mod has hooked, the game's own error handling gets to deal with it again.
+  Before, the game could close although it would have coped.
 
 ## 1.0.0-rc.1
 
