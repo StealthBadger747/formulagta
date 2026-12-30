@@ -18,15 +18,22 @@ namespace race_ai::probe {
 inline constexpr std::size_t kUnwindEntryAt = 0xe00;
 inline constexpr std::size_t kUnwindDataAt = 0xe10;
 
+// The tap calls the game's function before it pushes. That call has 3 bytes, and
+// this much of the stack was taken in front of it.
+inline constexpr std::size_t kReplayedCallSize = 3;
+inline constexpr std::uint32_t kReplayedCallRoom = 0x28;
+
 // Both gateways push the flags and then fifteen registers. `pushes` is where
 // that begins, `room` what the instruction right behind it (of 7 bytes) takes
 // from the stack in addition, or 0. `covered` is the length of the code up to
 // where all that is given back. A gateway in the middle of a function is a part
 // of that function, its `parent`; `base` is then the start of the module, and
-// lies below the gateway. Call this while the page can still be written.
+// lies below the gateway. `before` is what was taken in front of the call that
+// ends at `pushes`, or 0. Call this while the page can still be written.
 inline void WriteUnwind(std::uint8_t* gateway, std::uint64_t base,
                         std::size_t pushes, std::uint32_t room,
-                        std::size_t covered, const RUNTIME_FUNCTION* parent) {
+                        std::size_t covered, const RUNTIME_FUNCTION* parent,
+                        std::uint32_t before = 0) {
   constexpr std::uint8_t kPush = 0;       // UWOP_PUSH_NONVOL
   constexpr std::uint8_t kTakeLarge = 1;  // UWOP_ALLOC_LARGE
   constexpr std::uint8_t kTakeEight = 2;  // UWOP_ALLOC_SMALL
@@ -41,6 +48,9 @@ inline void WriteUnwind(std::uint8_t* gateway, std::uint64_t base,
         static_cast<std::uint8_t>(what | info << 4)};
     codes.insert(codes.begin(), std::begin(code), std::end(code));
   };
+  if (before != 0) {
+    add(pushes - kReplayedCallSize, kTakeEight, static_cast<int>(before / 8u - 1u));
+  }
   std::size_t at = pushes + 1;
   add(at, kTakeEight, 0);
   for (const int which : kOrder) {
