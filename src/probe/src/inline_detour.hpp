@@ -1,5 +1,7 @@
 #pragma once
 
+#include "prepared_hook.hpp"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -34,7 +36,7 @@ struct OriginalEntryState {
 // The detour preserves the complete Windows x64 volatile and nonvolatile
 // register state, runs an integer-only callback on the hooked thread, replays
 // the replaced prologue, and jumps back. The callback must be allocation-free.
-class InlineDetour final {
+class InlineDetour final : public PreparedHook {
  public:
   using Callback = void (*)(void* site, void* original_arg0,
                             void* original_arg1);
@@ -62,9 +64,10 @@ class InlineDetour final {
                Callback callback, FloatingCallback floating_callback,
                std::string* error);
   // Only while every other thread stands still. Asks for no memory.
-  bool Write(const char** problem) noexcept;
+  bool Write(const char** problem) noexcept override;
   // Once they run again, whether Write went well or not or was never reached.
-  bool Finish(bool written, const char* problem, std::string* error);
+  bool Finish(bool written, const char* problem, std::string* error) override;
+  CodeRange Replaced() const noexcept override;
   bool Restore(std::string* error);
 
   bool installed() const noexcept {

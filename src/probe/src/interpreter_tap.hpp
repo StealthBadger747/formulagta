@@ -1,5 +1,7 @@
 #pragma once
 
+#include "prepared_hook.hpp"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -9,7 +11,7 @@ namespace race_ai::probe {
 
 // Hooks the verified 1.0.2.1 scrVm interpreter call-to-handler sequence.
 // The original handler finishes before the observer, so results are visible.
-class InterpreterTap final {
+class InterpreterTap final : public PreparedHook {
  public:
   using Callback = void (*)(void* call_context, void* handler) noexcept;
 
@@ -27,8 +29,9 @@ class InterpreterTap final {
                const std::uint8_t* expected_site_bytes,
                std::size_t expected_size, Callback callback,
                std::string* error);
-  bool Write(const char** problem) noexcept;
-  bool Finish(bool written, const char* problem, std::string* error);
+  bool Write(const char** problem) noexcept override;
+  bool Finish(bool written, const char* problem, std::string* error) override;
+  CodeRange Replaced() const noexcept override;
   bool Restore(std::string* error);
 
   bool installed() const noexcept {

@@ -210,7 +210,16 @@ bool InterpreterTap::Prepare(std::uint64_t interpreter_site,
   return true;
 }
 
+CodeRange InterpreterTap::Replaced() const noexcept {
+  return {AddressOf(site_), expected_size_};
+}
+
 bool InterpreterTap::Write(const char** problem) noexcept {
+  // Another mod may have been here since Prepare.
+  if (std::memcmp(site_, expected_, expected_size_) != 0) {
+    *problem = "the bytes at the hook site changed before the jump was written";
+    return false;
+  }
   std::uint8_t replacement[kPatchSize] = {};
   replacement[0] = 0xe9;
   const std::uint64_t patch_site = AddressOf(site_) + kPatchOffset;
