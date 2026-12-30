@@ -39,21 +39,27 @@ def windows_text(path: pathlib.Path, release: str = "") -> bytes:
     return path.read_text("utf-8").replace("{version}", release or "{version}").replace("\n", "\r\n").encode("utf-8")
 
 
-def contents(dll: pathlib.Path, release: str) -> dict[str, bytes]:
-    code = dll.read_bytes()
-    if code[:2] != b"MZ" or len(code) < 100_000:
-        raise SystemExit(f"{dll} is not the mod")
+def binary(path: pathlib.Path, magic: bytes, release: str) -> bytes:
+    code = path.read_bytes()
+    if not code.startswith(magic) or len(code) < 100_000:
+        raise SystemExit(f"{path} is not the mod")
     if release.encode() not in code:
-        raise SystemExit(f"{dll} was not built as {release}")
-    files = {"README.txt": windows_text(REPO / "package/README.txt", release),
-             "LICENSE.txt": windows_text(REPO / "LICENSE"),
-             "THIRD_PARTY_NOTICES.txt": windows_text(REPO / "THIRD_PARTY_NOTICES.md"),
-             "mods/race_ai.dll": code}
-    data = REPO / "package/race_ai"
-    for path in sorted(data.rglob("*")):
-        if path.is_file():
-            files[f"mods/race_ai/{path.relative_to(data).as_posix()}"] = path.read_bytes()
-    return files
+        raise SystemExit(f"{path} was not built as {release}")
+    return code
+
+
+def data(prefix: str) -> dict[str, bytes]:
+    folder = REPO / "package/race_ai"
+    return {prefix + path.relative_to(folder).as_posix(): path.read_bytes()
+            for path in sorted(folder.rglob("*")) if path.is_file()}
+
+
+def contents(dll: pathlib.Path, release: str) -> dict[str, bytes]:
+    return {"README.txt": windows_text(REPO / "package/README.txt", release),
+            "LICENSE.txt": windows_text(REPO / "LICENSE"),
+            "THIRD_PARTY_NOTICES.txt": windows_text(REPO / "THIRD_PARTY_NOTICES.md"),
+            "mods/race_ai.dll": binary(dll, b"MZ", release),
+            **data("mods/race_ai/")}
 
 
 def check(files: dict[str, bytes]) -> None:
@@ -66,27 +72,35 @@ def check(files: dict[str, bytes]) -> None:
         raise SystemExit("no courses in the package")
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("dll", type=pathlib.Path)
+def arguments(description: str, built: str) -> tuple[argparse.Namespace, str]:
+    parser = argparse.ArgumentParser(description=description.split("\n")[0])
+    parser.add_argument(built, type=pathlib.Path)
     parser.add_argument("--tag")
     parser.add_argument("--out", type=pathlib.Path, default=REPO / "dist")
     options = parser.parse_args()
     release = version()
     if options.tag and options.tag != f"v{release}":
         raise SystemExit(f"the tag is {options.tag}, the source is v{release}")
-    text = notes(release)
-    files = contents(options.dll, release)
-    check(files)
-    options.out.mkdir(parents=True, exist_ok=True)
-    archive = options.out / f"FormulaGTA-{release}.zip"
+    return options, release
+
+
+def write(archive: pathlib.Path, files: dict[str, bytes]) -> None:
+    archive.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as pack:
         for name, content in files.items():
             pack.writestr(name, content)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    (options.out / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n", "ascii", newline="\n")
-    (options.out / "notes.md").write_text(text, "utf-8", newline="\n")
+    archive.with_name(f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n", "ascii", newline="\n")
     print(f"{archive} ({archive.stat().st_size / 1e6:.1f} MB, {len(files)} files)\nsha256 {digest}")
+
+
+def main() -> int:
+    options, release = arguments(__doc__, "dll")
+    text = notes(release)
+    files = contents(options.dll, release)
+    check(files)
+    write(options.out / f"FormulaGTA-{release}.zip", files)
+    (options.out / "notes.md").write_text(text, "utf-8", newline="\n")
     return 0
 
 

@@ -39,6 +39,7 @@ set(race_ai_probe_sources
   probe/src/ingame_menu.cpp
   probe/src/inline_detour.cpp
   probe/src/interpreter_tap.cpp
+  probe/src/jump_patch.cpp
   probe/src/max_sound.cpp
   probe/src/menu_view.cpp
   probe/src/plugin.cpp

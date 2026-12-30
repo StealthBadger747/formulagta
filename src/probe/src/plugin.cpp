@@ -1,3 +1,5 @@
+#include "plugin.hpp"
+
 #include "inline_detour.hpp"
 #include "ingame_menu.hpp"
 #include "interpreter_tap.hpp"
@@ -2685,12 +2687,6 @@ constexpr std::uint64_t kConfigConsumerRva = 0x01751B20u;
 constexpr std::uint8_t kConfigConsumerPrologue[8] = {
     0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54};
 
-platform::ModuleHandle g_module = nullptr;
-#if RACE_AI_WINDOWS
-HANDLE g_worker = nullptr;
-#else
-std::thread g_worker_thread;
-#endif
 std::atomic<bool> g_stop{false};
 std::atomic<bool> g_suppress_native_config{false};
 std::atomic<bool> g_bypass_native_consumer{false};
@@ -2820,7 +2816,7 @@ InlineDetour g_vehicle_entity_c_detour;
 std::array<InlineDetour, 11> g_mode_a_detours;
 std::array<std::atomic<std::uint64_t>, 3> g_vehicle_entity_hook_hits{};
 
-void RACE_AI_CALLBACK ObserveScriptTick(void*, void* vm_context, void*) noexcept {
+void ObserveScriptTick(void*, void* vm_context, void*) noexcept {
   if (vm_context == nullptr) {
     return;
   }
@@ -2892,7 +2888,7 @@ void ObserveRaceMarker(const void* call_context, const void* handler) noexcept {
   g_race_feed.Push(event);
 }
 
-void RACE_AI_CALLBACK ObserveNativeCall(void* call_context, void* handler) noexcept {
+void ObserveNativeCall(void* call_context, void* handler) noexcept {
   g_native_trace.Observe(call_context, handler);
   ObserveRaceMarker(call_context, handler);
 }
@@ -3415,7 +3411,7 @@ class GearWatch final {
   }
 
   static bool ForgetPedal(std::uint64_t address) noexcept {
-    return platform::AtomicExchange32(address, 0);
+    return platform::AtomicStore32(address, 0);
   }
 
   std::array<Slot, 64> slots_{};
@@ -3806,17 +3802,17 @@ void ObserveRaceFeed(void* target, const OriginalEntryState* state,
   g_race_feed.Push(event);
 }
 
-void RACE_AI_CALLBACK ObserveConfigWriter(void*, void* target, void* config) noexcept {
+void ObserveConfigWriter(void*, void* target, void* config) noexcept {
   g_config_trace.ObserveWriter(
       target, config,
       g_suppress_native_config.load(std::memory_order_acquire));
 }
 
-void RACE_AI_CALLBACK ObserveConfigConsumer(void*, void*, void*) noexcept {
+void ObserveConfigConsumer(void*, void*, void*) noexcept {
   g_config_trace.ObserveConsumer(g_consumer_detour.bypass_original());
 }
 
-void RACE_AI_CALLBACK ObserveDriveCommand(void*, void* target, void* command) noexcept {
+void ObserveDriveCommand(void*, void* target, void* command) noexcept {
   g_native_trace.ObserveDriveCommand(target, command);
 }
 
@@ -3832,28 +3828,28 @@ void CaptureVehicleMissionEntity(void* task, void* vehicle,
   }
 }
 
-void RACE_AI_CALLBACK ObserveVehicleMissionUpdate(void*, void* task,
-                                         void* vehicle) noexcept {
+void ObserveVehicleMissionUpdate(void*, void* task,
+                                 void* vehicle) noexcept {
   CaptureVehicleMissionEntity(task, vehicle, 0,
                               static_cast<std::uint32_t>(
                                   hook_sites::kVehicleMissionUpdateRva));
 }
 
-void RACE_AI_CALLBACK ObserveVehicleMissionUpdateB(void*, void* task,
-                                          void* vehicle) noexcept {
+void ObserveVehicleMissionUpdateB(void*, void* task,
+                                  void* vehicle) noexcept {
   CaptureVehicleMissionEntity(task, vehicle, 1,
                               static_cast<std::uint32_t>(
                                   hook_sites::kVehicleMissionUpdateBRva));
 }
 
-void RACE_AI_CALLBACK ObserveVehicleMissionUpdateC(void*, void* task,
-                                          void* vehicle) noexcept {
+void ObserveVehicleMissionUpdateC(void*, void* task,
+                                  void* vehicle) noexcept {
   CaptureVehicleMissionEntity(task, vehicle, 2,
                               static_cast<std::uint32_t>(
                                   hook_sites::kVehicleMissionUpdateCRva));
 }
 
-void RACE_AI_CALLBACK ObserveScalarRegular(void*, void*, void*) noexcept {}
+void ObserveScalarRegular(void*, void*, void*) noexcept {}
 
 void CaptureSetterOrigin(void* target, const OriginalEntryState* state,
                          std::uint64_t qpc) noexcept {
@@ -4033,10 +4029,10 @@ bool ApplyTrackGuidePoints(void* controller,
 
 void ObserveModeAMotion(const OriginalEntryState* state,
                         std::uint64_t qpc) noexcept;
-
-// The game's id for this vehicle's model, the same one its scripts use, or zero.
-// It sits in the record all cars of one model share.
-std::uint32_t ReadCarModel(std::uint64_t vehicle) noexcept {
+                        
+                        // The game's id for this vehicle's model, the same one its scripts use, or zero.
+                        // It sits in the record all cars of one model share.
+                        std::uint32_t ReadCarModel(std::uint64_t vehicle) noexcept {
   if (vehicle < 0x10000ull || vehicle >= 0x00007fffffffffffull) return 0;
   std::uint64_t record = 0;
   if (!platform::CopyGuarded(vehicle + 0x20, &record, sizeof(record))) {
@@ -4048,9 +4044,9 @@ std::uint32_t ReadCarModel(std::uint64_t vehicle) noexcept {
   return model;
 }
 
-void RACE_AI_CALLBACK ObserveVehicleLimit(void*, void* target, void*,
-                                 const float* xmm,
-                                 const OriginalEntryState* original_state) noexcept {
+void ObserveVehicleLimit(void*, void* target, void*,
+                         const float* xmm,
+                         const OriginalEntryState* original_state) noexcept {
   float applied = xmm[4];
   std::uint16_t flags = 0;
   std::uint8_t mistake = 0;
@@ -4286,17 +4282,17 @@ void RACE_AI_CALLBACK ObserveVehicleLimit(void*, void* target, void*,
   if (applied != xmm[4]) const_cast<float*>(xmm)[4] = applied;
 }
 
-void RACE_AI_CALLBACK ObserveVehicleScalar(void*, void* target, void*,
-                                  const float* xmm,
-                                  const OriginalEntryState*) noexcept {
+void ObserveVehicleScalar(void*, void* target, void*,
+                          const float* xmm,
+                          const OriginalEntryState*) noexcept {
   g_native_trace.ObserveScalarSetter(
       static_cast<std::uint32_t>(hook_sites::kVehicleScalarSetterRva), target,
       xmm, xmm[4]);
 }
 
-void RACE_AI_CALLBACK ObserveModeACall(void* site, void* arg0, void* arg1,
-                              const float* xmm,
-                              const OriginalEntryState* state) noexcept {
+void ObserveModeACall(void* site, void* arg0, void* arg1,
+                      const float* xmm,
+                      const OriginalEntryState* state) noexcept {
   if (site == nullptr || state == nullptr || xmm == nullptr) return;
   const std::uint64_t game_base =
       g_game_base.load(std::memory_order_acquire);
@@ -4502,31 +4498,9 @@ class LogFile final {
 std::size_t CopyGameMemory(std::uint64_t address, void* out,
                            std::size_t bytes) noexcept {
   if (address < 0x10000ull || address >= 0x00007fffffff0000ull) return 0;
-#if RACE_AI_WINDOWS
-  MEMORY_BASIC_INFORMATION info{};
-  if (VirtualQuery(reinterpret_cast<const void*>(address), &info,
-                   sizeof(info)) == 0 ||
-      info.State != MEM_COMMIT ||
-      (info.Protect != PAGE_READWRITE && info.Protect != PAGE_READONLY)) {
-    return 0;
-  }
-  const std::uint64_t end =
-      reinterpret_cast<std::uint64_t>(info.BaseAddress) + info.RegionSize;
-  bytes = static_cast<std::size_t>(
-      std::min<std::uint64_t>(bytes, end - address));
-  SIZE_T copied = 0;
-  if (!ReadProcessMemory(GetCurrentProcess(),
-                         reinterpret_cast<const void*>(address), out, bytes,
-                         &copied)) {
-    return 0;
-  }
-  return copied;
-#else
-  if (!platform::DataRegionContains(address, bytes, false)) {
-    if (!platform::DataRegionContains(address, 1, false)) return 0;
-  }
+  bytes = static_cast<std::size_t>(std::min<std::uint64_t>(
+      bytes, platform::DataRegionBytes(address, false)));
   return platform::CopyProcess(address, out, bytes) ? bytes : 0;
-#endif
 }
 
 class BinaryLogFile final {
@@ -5093,18 +5067,6 @@ class BurstLogger final {
   std::uint64_t expired_unmatched_calls_ = 0;
 };
 
-std::uint64_t CalibrateTscHz() {
-  return platform::CalibrateTscHz();
-}
-
-std::uint64_t UnixTimeMillis() {
-  return platform::UnixTimeMillis();
-}
-
-bool ReadProcessBlock(std::uint64_t address, void* out, std::size_t size) {
-  return platform::CopyProcess(address, out, size);
-}
-
 struct CodeFingerprint {
   std::uint64_t rva;
   const std::uint8_t* bytes;
@@ -5143,7 +5105,7 @@ constexpr CodeFingerprint kFingerprints[] = {
 bool MatchesBuildFingerprints(std::uint64_t base) {
   std::uint8_t bytes[32] = {};
   for (const CodeFingerprint& fingerprint : kFingerprints) {
-    if (!ReadProcessBlock(base + fingerprint.rva, bytes, fingerprint.size) ||
+    if (!platform::CopyProcess(base + fingerprint.rva, bytes, fingerprint.size) ||
         std::memcmp(bytes, fingerprint.bytes, fingerprint.size) != 0) {
       return false;
     }
@@ -5153,13 +5115,13 @@ bool MatchesBuildFingerprints(std::uint64_t base) {
 
 bool ReadLivePe(std::uint64_t base, PeEvidence* evidence) {
   std::uint8_t dos[0x40];
-  if (!ReadProcessBlock(base, dos, sizeof(dos)) || dos[0] != 'M' || dos[1] != 'Z') {
+  if (!platform::CopyProcess(base, dos, sizeof(dos)) || dos[0] != 'M' || dos[1] != 'Z') {
     return false;
   }
   std::uint32_t pe_offset = 0;
   std::memcpy(&pe_offset, dos + 0x3c, 4);
   std::uint8_t nt[24];
-  if (!ReadProcessBlock(base + pe_offset, nt, sizeof(nt)) ||
+  if (!platform::CopyProcess(base + pe_offset, nt, sizeof(nt)) ||
       nt[0] != 'P' || nt[1] != 'E' || nt[2] != 0 || nt[3] != 0) {
     return false;
   }
@@ -5167,7 +5129,7 @@ bool ReadLivePe(std::uint64_t base, PeEvidence* evidence) {
   // Magic through the data directories: the debug directory is entry 6 at
   // offset 112 + 6 * 8, so the fixed header needs 168 bytes.
   std::uint8_t fields[168];
-  if (!ReadProcessBlock(optional, fields, sizeof(fields))) {
+  if (!platform::CopyProcess(optional, fields, sizeof(fields))) {
     return false;
   }
   if (fields[0] != 0x0b || fields[1] != 0x02) {
@@ -5183,7 +5145,7 @@ bool ReadLivePe(std::uint64_t base, PeEvidence* evidence) {
                                 offset < 28 * 16;
        offset += 28) {
     std::uint8_t entry[28];
-    if (!ReadProcessBlock(base + debug_rva + offset, entry, sizeof(entry))) {
+    if (!platform::CopyProcess(base + debug_rva + offset, entry, sizeof(entry))) {
       break;
     }
     std::uint32_t type = 0;
@@ -5194,7 +5156,7 @@ bool ReadLivePe(std::uint64_t base, PeEvidence* evidence) {
       continue;
     }
     std::uint8_t cv[24];
-    if (!ReadProcessBlock(base + cv_rva, cv, sizeof(cv)) || cv[0] != 'R' ||
+    if (!platform::CopyProcess(base + cv_rva, cv, sizeof(cv)) || cv[0] != 'R' ||
         cv[1] != 'S' || cv[2] != 'D' || cv[3] != 'S') {
       continue;
     }
@@ -5209,97 +5171,40 @@ bool ReadLivePe(std::uint64_t base, PeEvidence* evidence) {
 
 std::uint64_t FindGameImage(PeEvidence* found_evidence, LogFile* log,
                             std::size_t* candidate_count) {
-#if RACE_AI_LINUX
-  const std::uint64_t base = platform::TitleBase();
-  if (base == 0 || !MatchesBuildFingerprints(base)) return 0;
-  PeEvidence evidence;
-  if (!ReadLivePe(base, &evidence)) {
-    evidence = PeEvidence{};
-    evidence.image_size = platform::TitleImageSize();
-  }
-  ++*candidate_count;
-  if (log != nullptr) {
-    char line[256];
-    std::snprintf(line, sizeof(line),
-                  "pe_candidate base=0x%llX image_size=0x%X codeview=%s age=%u",
-                  static_cast<unsigned long long>(base), evidence.image_size,
-                  evidence.has_code_view ? "present" : "missing",
-                  evidence.code_view_age);
-    log->Line(line);
-  }
-  *found_evidence = evidence;
-  return base;
-#else
-  std::vector<std::uint64_t> candidates;
-  std::array<HMODULE, 2048> modules{};
-  DWORD needed = 0;
-  if (EnumProcessModules(GetCurrentProcess(), modules.data(),
-                         static_cast<DWORD>(modules.size() * sizeof(HMODULE)),
-                         &needed) != FALSE) {
-    const std::size_t count = std::min<std::size_t>(
-        modules.size(), needed / sizeof(HMODULE));
-    for (std::size_t i = 0; i < count; ++i) {
-      candidates.push_back(reinterpret_cast<std::uint64_t>(modules[i]));
-    }
-  }
-  SYSTEM_INFO system{};
-  GetNativeSystemInfo(&system);
-  const std::uint64_t maximum =
-      reinterpret_cast<std::uint64_t>(system.lpMaximumApplicationAddress);
-  std::uint64_t address = 0x10000;
-  while (address < maximum) {
-    MEMORY_BASIC_INFORMATION memory{};
-    if (VirtualQuery(reinterpret_cast<const void*>(address), &memory,
-                     sizeof(memory)) == 0) {
-      break;
-    }
-    const std::uint64_t region =
-        reinterpret_cast<std::uint64_t>(memory.BaseAddress);
-    if (memory.State == MEM_COMMIT && region % 0x10000 == 0 &&
-        (memory.Protect & (PAGE_NOACCESS | PAGE_GUARD)) == 0) {
-      candidates.push_back(region);
-    }
-    const std::uint64_t next = region + std::max<SIZE_T>(memory.RegionSize, 0x1000);
-    if (next <= address) {
-      break;
-    }
-    address = next;
-  }
-  for (std::uint64_t base : candidates) {
+  for (const platform::ImageCandidate& candidate :
+       platform::ImageCandidates()) {
+    const std::uint64_t base = candidate.base;
     PeEvidence evidence;
-    if (ReadLivePe(base, &evidence)) {
-      ++*candidate_count;
-      if (evidence.image_size >= 0x0a000000u && evidence.image_size <= 0x0c000000u &&
-          log != nullptr) {
-        char line[256];
-        std::snprintf(line, sizeof(line),
-                      "pe_candidate base=0x%llX image_size=0x%X codeview=%s age=%u",
-                      static_cast<unsigned long long>(base), evidence.image_size,
-                      evidence.has_code_view ? "present" : "missing",
-                      evidence.code_view_age);
-        log->Line(line);
-      }
-      const bool code_view_ok = !evidence.has_code_view ||
-                                race_ai::probe::IsExpectedBuild(evidence);
-      if (code_view_ok && MatchesBuildFingerprints(base)) {
-        *found_evidence = evidence;
-        return base;
-      }
+    if (!ReadLivePe(base, &evidence)) {
+      if (candidate.image_size == 0) continue;
+      evidence.image_size = candidate.image_size;
+    }
+    ++*candidate_count;
+    if (evidence.image_size >= 0x0a000000u &&
+        evidence.image_size <= 0x0c000000u && log != nullptr) {
+      char line[256];
+      std::snprintf(line, sizeof(line),
+                    "pe_candidate base=0x%llX image_size=0x%X codeview=%s age=%u",
+                    static_cast<unsigned long long>(base), evidence.image_size,
+                    evidence.has_code_view ? "present" : "missing",
+                    evidence.code_view_age);
+      log->Line(line);
+    }
+    const bool code_view_ok = !evidence.has_code_view ||
+                              race_ai::probe::IsExpectedBuild(evidence);
+    if (code_view_ok && MatchesBuildFingerprints(base)) {
+      *found_evidence = evidence;
+      return base;
     }
   }
   return 0;
-#endif
-}
-
-bool FileExists(const std::filesystem::path& path) {
-  return platform::FileExists(path);
 }
 
 bool StopRequested(const std::filesystem::path& stop_path) {
   if (g_stop.load(std::memory_order_relaxed)) {
     return true;
   }
-  if (FileExists(stop_path)) {
+  if (platform::FileExists(stop_path)) {
     platform::RemoveFile(stop_path);
     return true;
   }
@@ -5619,11 +5524,6 @@ void WriteNativeHistogram(const std::filesystem::path& data_directory, LogFile* 
   log->Line(summary);
 }
 
-BoundedReadResult ReadBoundedFile(const std::filesystem::path& path,
-                                  std::size_t max_bytes, std::string* out) {
-  return platform::ReadFileBounded(path, max_bytes, out);
-}
-
 std::uint64_t Fnv1a64(std::string_view text) {
   std::uint64_t hash = 1469598103934665603ull;
   for (const unsigned char ch : text) {
@@ -5658,7 +5558,7 @@ bool LoadRuntimePolicyConfig(const std::filesystem::path& path,
     return false;
   }
   std::string text;
-  if (ReadBoundedFile(path, 4u * 1024u * 1024u, &text) !=
+  if (platform::ReadFileBounded(path, 4u * 1024u * 1024u, &text) !=
       BoundedReadResult::kOk) {
     return false;
   }
@@ -5690,7 +5590,7 @@ TrackGuideConfigRead LoadRuntimeTrackGuideConfig(
   }
   std::string text;
   const BoundedReadResult read =
-      ReadBoundedFile(path, 256u * 1024u, &text);
+      platform::ReadFileBounded(path, 256u * 1024u, &text);
   if (read == BoundedReadResult::kMissing) {
     return TrackGuideConfigRead::kMissing;
   }
@@ -5735,25 +5635,18 @@ TrackGuideConfigRead LoadRuntimeTrackGuideConfig(
   }
 }
 
-#if RACE_AI_WINDOWS
-DWORD WINAPI WorkerMain(void*) {
-  platform::SleepMs(250);  // Let DllMain return before touching files.
-#else
-void WorkerMain() {
-#endif
+}  // namespace
+
+namespace race_ai::probe {
+
+RunResult RunMod(platform::ModuleHandle module) {
   const std::filesystem::path data_directory =
-      platform::PrepareDataDirectory(g_module);
+      platform::PrepareDataDirectory(module);
   // The game was closed while recording for a report: that is packed now.
   const bool report_left = race_ai::report::KeepUnfinished(data_directory);
   LogFile log;
   if (!log.Open(data_directory / "probe.log")) {
-#if RACE_AI_WINDOWS
-    CloseHandle(g_worker);
-    g_worker = nullptr;
-    return 1;
-#else
-    return;
-#endif
+    return RunResult::kNoLog;
   }
   const std::filesystem::path track_guide_path =
       data_directory / "track_guide.json";
@@ -5763,7 +5656,7 @@ void WorkerMain() {
     race_ai::core::TrackGuideConfig asked{};
     std::vector<TrackGuideVariantConfig> unused;
     const bool logs =
-        FileExists(data_directory / "diagnostics.flag") ||
+        platform::FileExists(data_directory / "diagnostics.flag") ||
         (LoadRuntimeTrackGuideConfig(track_guide_path, &asked, &unused) ==
              TrackGuideConfigRead::kOk &&
          asked.engine_logs);
@@ -5954,7 +5847,7 @@ void WorkerMain() {
     log.Line("live_menu_storage file=race_ai\\live_controls.json");
     std::string menu_text;
     const BoundedReadResult initial_read =
-        ReadBoundedFile(menu_storage_path, 65536u, &menu_text);
+        platform::ReadFileBounded(menu_storage_path, 65536u, &menu_text);
     if (initial_read == BoundedReadResult::kOk) {
       menu_file_seen = true;
       menu_last_hash = Fnv1a64(menu_text);
@@ -6167,10 +6060,10 @@ void WorkerMain() {
     }
     log.Line(policy_line);
   }
-  const std::uint64_t tsc_hz = CalibrateTscHz();
+  const std::uint64_t tsc_hz = platform::CalibrateTscHz();
   g_tsc_hz.store(tsc_hz, std::memory_order_release);
   const std::uint64_t tsc_reference = __rdtsc();
-  const std::uint64_t unix_reference_ms = UnixTimeMillis();
+  const std::uint64_t unix_reference_ms = platform::UnixTimeMillis();
   char clock_line[160];
   std::snprintf(clock_line, sizeof(clock_line),
                 "clock tsc_hz=%llu tsc=%llu unix_ms=%llu",
@@ -6343,7 +6236,7 @@ void WorkerMain() {
   bool overlay_open_last = false;
   while (!StopRequested(stop_path)) {
     const bool deep_requested =
-        FileExists(data_directory / "diagnostics.flag");
+        platform::FileExists(data_directory / "diagnostics.flag");
     if (g_deep_diagnostics.exchange(deep_requested,
                                     std::memory_order_acq_rel) !=
         deep_requested) {
@@ -6351,7 +6244,7 @@ void WorkerMain() {
                    ? "deep_diagnostics enabled capture=legacy"
                    : "deep_diagnostics disabled");
     }
-    const bool suppress_requested = FileExists(suppress_path);
+    const bool suppress_requested = platform::FileExists(suppress_path);
     const bool suppress_changed =
         g_suppress_native_config.exchange(suppress_requested,
                                           std::memory_order_acq_rel) !=
@@ -6361,7 +6254,7 @@ void WorkerMain() {
                    ? "catchup_control enabled mode=zero-source-future-writes"
                    : "catchup_control disabled mode=original-source-future-writes");
     }
-    const bool bypass_requested = FileExists(bypass_path) ||
+    const bool bypass_requested = platform::FileExists(bypass_path) ||
         g_config_catchup_disabled.load(std::memory_order_acquire);
     const bool bypass_changed =
         g_bypass_native_consumer.exchange(bypass_requested,
@@ -6372,7 +6265,7 @@ void WorkerMain() {
                    ? "catchup_control bypass=enabled mode=skip-config-consumer"
                    : "catchup_control bypass=disabled mode=run-config-consumer");
     }
-    const bool mode_a_capture_requested = FileExists(mode_a_path);
+    const bool mode_a_capture_requested = platform::FileExists(mode_a_path);
     const bool mode_a_hooks_requested =
         mode_a_capture_requested || g_mode_a_control.enabled();
     mode_a_requested_last = mode_a_hooks_requested;
@@ -6441,7 +6334,7 @@ void WorkerMain() {
     if (!g_ingame_menu.started() && loop_now >= next_overlay_attempt) {
       next_overlay_attempt = loop_now + 5000;
       std::string overlay_error;
-      if (!g_ingame_menu.Start(g_module, &overlay_error) &&
+      if (!g_ingame_menu.Start(module, &overlay_error) &&
           overlay_error != last_overlay_error) {
         last_overlay_error = overlay_error;
         const std::string line = "settings_screen_failed reason=" + overlay_error;
@@ -6529,8 +6422,8 @@ void WorkerMain() {
         g_game_base.store(game_base, std::memory_order_release);
         std::uint8_t lookup[sizeof(hook_sites::kPhysicsPartLookup)] = {};
         const bool physics_records =
-            ReadProcessBlock(game_base + hook_sites::kPhysicsPartLookupRva,
-                             lookup, sizeof(lookup)) &&
+            platform::CopyProcess(game_base + hook_sites::kPhysicsPartLookupRva,
+                                  lookup, sizeof(lookup)) &&
             std::memcmp(lookup, hook_sites::kPhysicsPartLookup,
                         sizeof(lookup)) == 0;
         g_physics_records.store(physics_records, std::memory_order_release);
@@ -6927,7 +6820,7 @@ void WorkerMain() {
       if (!menu_storage_path.empty()) {
         std::string menu_text;
         const BoundedReadResult read =
-            ReadBoundedFile(menu_storage_path, 65536u, &menu_text);
+            platform::ReadFileBounded(menu_storage_path, 65536u, &menu_text);
         if (read == BoundedReadResult::kOk) {
           menu_read_error_logged = false;
           const std::uint64_t hash = Fnv1a64(menu_text);
@@ -7904,98 +7797,17 @@ void WorkerMain() {
   } else {
     log.Line("shutdown_clean=true");
   }
-#if RACE_AI_WINDOWS
-  CloseHandle(g_worker);
-  g_worker = nullptr;
-  return restored ? 0 : 2;
-#else
-  return;
-#endif
+  return restored ? RunResult::kClean : RunResult::kNotRestored;
 }
 
-}  // namespace
+void RequestStop() noexcept { g_stop.store(true, std::memory_order_release); }
 
-#if RACE_AI_WINDOWS
-extern "C" __declspec(dllexport) void RACE_AI_CALLBACK RaceAI_Stop(void) {
-  g_stop.store(true, std::memory_order_release);
-}
-
-extern "C" __declspec(dllexport) const char* RACE_AI_CALLBACK RaceAI_ProbeVersion(void) {
-  return RACE_AI_PROBE_VERSION;
-}
-
-BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID) {
-  if (reason == DLL_PROCESS_ATTACH) {
-    DisableThreadLibraryCalls(module);
-    g_module = module;
-    g_worker = CreateThread(nullptr, 0, &WorkerMain, nullptr, 0, nullptr);
-  }
-  return TRUE;
-}
-#else
-namespace race_ai::probe {
-bool StartProbeWorker() {
-  if (g_worker_thread.joinable()) return true;
-  g_stop.store(false, std::memory_order_release);
-  g_module = nullptr;
-  try {
-    g_worker_thread = std::thread([] { WorkerMain(); });
-  } catch (...) {
-    return false;
-  }
-  return true;
-}
-
-void StopProbeWorker() {
-  g_stop.store(true, std::memory_order_release);
-  if (g_worker_thread.joinable() &&
-      g_worker_thread.get_id() != std::this_thread::get_id()) {
-    g_worker_thread.join();
-  }
-}
-
-bool ValidateProbeBuild(std::string* error) {
-  const std::uint64_t base = platform::TitleBase();
-  const std::uint32_t image_size = platform::TitleImageSize();
-  if (base == 0) {
-    if (error) *error = "title image base is unavailable";
-    return false;
-  }
-  if (image_size != BuildIdentity::kImageSize) {
-    if (error) *error = "title image size does not match game build 1.0.2.1";
-    return false;
-  }
+bool IsGameSupported() {
   PeEvidence evidence;
-  if (ReadLivePe(base, &evidence)) {
-    if (evidence.image_size != BuildIdentity::kImageSize ||
-        (evidence.has_code_view && !race_ai::probe::IsExpectedBuild(evidence))) {
-      if (error) *error = "title PE identity does not match game build 1.0.2.1";
-      return false;
-    }
-  }
-  if (!MatchesBuildFingerprints(base)) {
-    if (error) *error = "title code fingerprints do not match game build 1.0.2.1";
-    return false;
-  }
-  return true;
+  std::size_t candidates = 0;
+  return FindGameImage(&evidence, nullptr, &candidates) != 0;
 }
 
-void RequestProbeStop() {
-  g_stop.store(true, std::memory_order_release);
-}
+IngameMenuRuntime& Menu() noexcept { return g_ingame_menu; }
 
-void ProbeMenuTick() { g_ingame_menu.OnHostTick(); }
-void ProbeMenuOverlay(const pengvin_overlay_t* surface) {
-  g_ingame_menu.OnHostOverlay(surface);
-}
-bool ProbeMenuKey(std::uint8_t vk, bool down, std::uint16_t repeats,
-                  std::uint8_t modifiers) {
-  return g_ingame_menu.OnHostKey(vk, down, repeats, modifiers);
-}
-bool ProbeMenuMouse(std::uint8_t buttons, std::int32_t dx, std::int32_t dy,
-                    std::int32_t wheel) {
-  return g_ingame_menu.OnHostMouse(buttons, dx, dy, wheel);
-}
-void ProbeMenuShutdown() { g_ingame_menu.OnHostShutdown(); }
 }  // namespace race_ai::probe
-#endif

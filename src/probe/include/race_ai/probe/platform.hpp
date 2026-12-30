@@ -4,60 +4,39 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <vector>
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+// For __rdtsc and _mm_pause.
+#ifdef _MSC_VER
 #include <intrin.h>
-#define RACE_AI_CDECL __cdecl
-#define RACE_AI_CALLBACK __cdecl
-#define RACE_AI_WINDOWS 1
-#define RACE_AI_LINUX 0
 #else
 #include <x86intrin.h>
-#include "pengvin_mod.h"
-#define RACE_AI_CDECL __attribute__((ms_abi))
-#define RACE_AI_CALLBACK
-#define RACE_AI_WINDOWS 0
-#define RACE_AI_LINUX 1
 #endif
 
-// The small platform seam of the probe: files, clocks and guarded title memory.
-// The portable game logic and the core library never depend on Win32.
+// The calling convention of the game's own code, for functions it enters
+// through generated code.
+#ifdef _WIN32
+#define RACE_AI_WIN64_ABI
+#else
+#define RACE_AI_WIN64_ABI __attribute__((ms_abi))
+#endif
+
+// What the probe needs from the system. No operating system header is included
+// here. What standard C++ can do is written once, in platform.cpp; the rest is
+// in platform_win32.cpp and platform_pengvin.cpp.
 namespace race_ai::probe::platform {
 
-#ifdef _WIN32
-using ModuleHandle = HMODULE;
-#else
+// The HMODULE of the mod on Windows; null with PengVIn.
 using ModuleHandle = void*;
-#endif
 
-// --- Host / image identity (PengVIn on Linux) ---
-#if RACE_AI_LINUX
-void SetHost(const pengvin_host_api_t* host) noexcept;
-const pengvin_host_api_t* Host() noexcept;
-inline const pengvin_code_api_t* Code() noexcept {
-  const pengvin_host_api_t* host = Host();
-  return host != nullptr && host->code.near_alloc != nullptr ? &host->code : nullptr;
-}
-#else
-inline const pengvin_host_api_t* Host() noexcept { return nullptr; }
-#endif
-std::uint64_t TitleBase() noexcept;
-std::uint32_t TitleImageSize() noexcept;
-
-// --- Clocks, threads, sleeps ---
-void SleepMs(unsigned milliseconds) noexcept;
+// --- Clocks and threads ---
+void SleepMs(unsigned milliseconds);
+// Never goes back; only differences mean anything.
 std::uint64_t NowMs() noexcept;
 std::uint64_t UnixTimeMillis() noexcept;
-std::uint32_t CurrentThreadId() noexcept;
-void LowerThreadPriority() noexcept;
-std::uint64_t CalibrateTscHz() noexcept;
+std::uint64_t CalibrateTscHz();
+std::uint32_t CurrentThreadId() noexcept;  // native
+void LowerThreadPriority() noexcept;       // native
 
 struct UtcTime {
   unsigned year = 1970;
@@ -71,23 +50,23 @@ struct UtcTime {
 UtcTime UtcNow() noexcept;
 
 // --- Paths and files ---
-std::filesystem::path ModuleDirectory(ModuleHandle module);
-std::filesystem::path PrepareDataDirectory(ModuleHandle module);
+// Where the mod keeps its settings and logs; made if it is not there.
+std::filesystem::path PrepareDataDirectory(ModuleHandle module);  // native
 
-bool EnsureDirectory(const std::filesystem::path& path);
 bool FileExists(const std::filesystem::path& path);
 bool RemoveFile(const std::filesystem::path& path);
 bool RenameReplace(const std::filesystem::path& from,
                    const std::filesystem::path& to);
+// The file is either as it was or complete, also after a crash.
 bool WriteFileAtomic(const std::filesystem::path& path, const void* data,
                      std::size_t bytes);
 
 struct FileStamp {
   bool exists = false;
-  std::uint64_t write_time = 0;
+  std::int64_t write_time = 0;
   std::uint64_t size = 0;
 };
-FileStamp StatFile(const std::filesystem::path& path) noexcept;
+FileStamp StatFile(const std::filesystem::path& path);
 inline bool operator==(const FileStamp& a, const FileStamp& b) noexcept {
   return a.exists == b.exists && a.write_time == b.write_time &&
          a.size == b.size;
@@ -96,6 +75,12 @@ inline bool operator!=(const FileStamp& a, const FileStamp& b) noexcept {
   return !(a == b);
 }
 
+enum class BoundedReadResult { kOk, kMissing, kError };
+BoundedReadResult ReadFileBounded(const std::filesystem::path& path,
+                                  std::size_t max_bytes, std::string* out);
+
+// A file being written. Native, since the standard library cannot make sure
+// that what was written has reached the disk.
 class File final {
  public:
   File() = default;
@@ -104,42 +89,55 @@ class File final {
   File& operator=(const File&) = delete;
 
   bool OpenWriteTruncate(const std::filesystem::path& path);
-  bool OpenRead(const std::filesystem::path& path);
   bool Write(const void* data, std::size_t bytes);
   bool Flush();
   void Close();
-  [[nodiscard]] bool is_open() const noexcept;
+  [[nodiscard]] bool is_open() const noexcept { return handle_ != kNone; }
 
  private:
-#ifdef _WIN32
-  HANDLE handle_ = INVALID_HANDLE_VALUE;
-#else
-  int fd_ = -1;
-#endif
+  // A HANDLE or a file descriptor; both use -1 for none.
+  static constexpr std::intptr_t kNone = -1;
+  std::intptr_t handle_ = kNone;
 };
 
-enum class BoundedReadResult { kOk, kMissing, kError };
-BoundedReadResult ReadFileBounded(const std::filesystem::path& path,
-                                  std::size_t max_bytes,
-                                  std::string* out);
+// --- The game's memory; safe for any address ---
+struct ImageCandidate {
+  std::uint64_t base = 0;
+  // As the host states it, or 0 if only the image itself can tell.
+  std::uint32_t image_size = 0;
+};
+// Where the game's program may be loaded.
+std::vector<ImageCandidate> ImageCandidates();  // native
 
-// --- Guarded title/process memory ---
-// CopyProcess is an unrestricted readable-range copy (PE headers, fingerprints,
-// dumps). CopyGuarded is used where a malformed title pointer must be ignored.
-bool CopyProcess(std::uint64_t address, void* out, std::size_t bytes) noexcept;
-bool CopyGuarded(std::uint64_t address, void* out, std::size_t bytes) noexcept;
-bool DataRegionContains(std::uint64_t address, std::size_t bytes,
-                        bool writable_only) noexcept;
+// Copies all of it or fails. CopyProcess also is for addresses that are likely
+// to be wrong; CopyGuarded is the quick one, for hooks.
+bool CopyProcess(std::uint64_t address, void* out,
+                 std::size_t bytes) noexcept;  // native
+bool CopyGuarded(std::uint64_t address, void* out,
+                 std::size_t bytes) noexcept;  // native
 bool WriteGuarded(std::uint64_t address, const void* data,
-                  std::size_t bytes) noexcept;
-bool AtomicOr32(std::uint64_t address, std::uint32_t mask,
-                std::uint32_t* previous = nullptr) noexcept;
-bool AtomicAnd32(std::uint64_t address, std::uint32_t mask,
-                 std::uint32_t* previous = nullptr) noexcept;
+                  std::size_t bytes) noexcept;  // native
+
+// How many bytes of plain data follow from this address on in its region. 0 if
+// it is not there, is code or, with writable_only, cannot be written.
+std::uint64_t DataRegionBytes(std::uint64_t address,
+                              bool writable_only) noexcept;  // native
+inline bool DataRegionContains(std::uint64_t address, std::size_t bytes,
+                               bool writable_only) noexcept {
+  const std::uint64_t there = DataRegionBytes(address, writable_only);
+  return there != 0 && there >= bytes;
+}
+
+// Runs a function and returns false if it touched memory that is not there.
+// The function is left on the spot then, so it must own nothing.
+using GuardedFunction = void (*)(void* argument);
+bool RunGuarded(GuardedFunction function, void* argument) noexcept;  // native
+
+// False if the memory is not there or, for the exchange, not as expected.
+bool AtomicOr32(std::uint64_t address, std::uint32_t mask) noexcept;
+bool AtomicAnd32(std::uint64_t address, std::uint32_t mask) noexcept;
 bool AtomicCas32(std::uint64_t address, std::uint32_t expected,
-                 std::uint32_t desired,
-                 std::uint32_t* previous = nullptr) noexcept;
-bool AtomicExchange32(std::uint64_t address, std::uint32_t value,
-                      std::uint32_t* previous = nullptr) noexcept;
+                 std::uint32_t desired) noexcept;
+bool AtomicStore32(std::uint64_t address, std::uint32_t value) noexcept;
 
 }  // namespace race_ai::probe::platform

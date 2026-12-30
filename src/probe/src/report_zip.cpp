@@ -1,8 +1,9 @@
 #include "report_zip.hpp"
 
+#include "race_ai/probe/platform.hpp"
+
 #include <algorithm>
 #include <array>
-#include <ctime>
 #include <fstream>
 #include <system_error>
 
@@ -196,17 +197,12 @@ bool WriteZip(const std::filesystem::path& path,
   bool good = false;
   {
     std::ofstream zip(partial, std::ios::binary | std::ios::trunc);
-    const std::time_t now = std::time(nullptr);
-    std::tm when{};
-#ifdef _WIN32
-    gmtime_s(&when, &now);
-#else
-    gmtime_r(&now, &when);
-#endif
-    const auto time = static_cast<std::uint32_t>(
-        when.tm_hour << 11 | when.tm_min << 5 | when.tm_sec / 2);
-    const auto date = static_cast<std::uint32_t>(
-        (when.tm_year - 80) << 9 | (when.tm_mon + 1) << 5 | when.tm_mday);
+    const race_ai::probe::platform::UtcTime when =
+        race_ai::probe::platform::UtcNow();
+    const std::uint32_t time =
+        when.hour << 11 | when.minute << 5 | when.second / 2;
+    const std::uint32_t date =
+        (when.year - 1980) << 9 | when.month << 5 | when.day;
     std::vector<Packed> files;
     std::vector<char> piece(kPiece);
     for (const ZipEntry& entry : entries) {

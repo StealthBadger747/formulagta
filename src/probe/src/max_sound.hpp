@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <string>
 #include <thread>
 #include <vector>
 
@@ -20,9 +19,6 @@ class MaxSound final {
 
   // The player's file in this folder, or an empty path.
   static std::filesystem::path Find(const std::filesystem::path& folder);
-  // The file as a WAV in memory, at most half a minute of it (Windows).
-  static bool Decode(const std::filesystem::path& file,
-                     std::vector<std::uint8_t>* wav);
 
   // Returns at once; the file is read on a thread of its own.
   void Play(const std::filesystem::path& folder);
@@ -34,6 +30,10 @@ class MaxSound final {
   }
 
  private:
+  // Native: max_sound_win32.cpp and max_sound_pengvin.cpp.
+  bool Begin(const std::filesystem::path& file);
+  void End();
+
   std::thread thread_;
   bool took_ = false;
   // Windows plays from here, so it stays until the sound has been stopped.

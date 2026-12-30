@@ -1,133 +1,100 @@
-#include "pengvin_mod.h"
-
-#include "race_ai/probe/platform.hpp"
+#include "ingame_menu_pengvin.hpp"
+#include "pengvin_host.hpp"
+#include "plugin.hpp"
 
 #include <cstddef>
 #include <cstdint>
-#include <string>
-
-namespace race_ai::probe {
-bool StartProbeWorker();
-void StopProbeWorker();
-bool ValidateProbeBuild(std::string* error);
-void ProbeMenuTick();
-void ProbeMenuOverlay(const pengvin_overlay_t* surface);
-bool ProbeMenuKey(std::uint8_t vk, bool down, std::uint16_t repeats,
-                  std::uint8_t modifiers);
-bool ProbeMenuMouse(std::uint8_t buttons, std::int32_t dx, std::int32_t dy,
-                    std::int32_t wheel);
-void ProbeMenuShutdown();
-}  // namespace race_ai::probe
+#include <string_view>
+#include <thread>
 
 namespace {
 
-void LogLine(const char* line, pengvin_log_level_t level) noexcept {
-  const pengvin_host_api_t* host = race_ai::probe::platform::Host();
-  if (host != nullptr && host->log != nullptr) {
-    host->log(host->ctx, level, PENGVIN_UTF8_LIT(line));
+using race_ai::probe::Menu;
+using race_ai::probe::pengvin::Host;
+
+struct Worker {
+  std::thread thread;
+  // If the process ends without a shutdown, a thread still joinable here would
+  // abort it.
+  ~Worker() {
+    if (thread.joinable()) thread.detach();
   }
+} g_worker;
+
+void Log(pengvin_log_level_t level, std::string_view line) noexcept {
+  Host()->log(Host()->ctx, level, race_ai::probe::pengvin::Utf8(line));
 }
 
-void OnHostTick(uintptr_t, std::uint32_t, double, bool) noexcept {
+// Nothing may be thrown into the host.
+template <typename Function>
+bool Contained(Function function) noexcept {
   try {
-    race_ai::probe::ProbeMenuTick();
-  } catch (...) {
-  }
-}
-
-void OnHostOverlay(uintptr_t, const pengvin_overlay_t* surface) noexcept {
-  try {
-    race_ai::probe::ProbeMenuOverlay(surface);
-  } catch (...) {
-  }
-}
-
-bool OnHostKey(uintptr_t, std::uint8_t vk, bool down, std::uint16_t repeats,
-               std::uint8_t modifiers) noexcept {
-  try {
-    return race_ai::probe::ProbeMenuKey(vk, down, repeats, modifiers);
+    return function();
   } catch (...) {
     return false;
   }
 }
 
-bool OnHostMouse(uintptr_t, std::uint8_t buttons, std::int32_t dx,
-                 std::int32_t dy, std::int32_t wheel) noexcept {
-  try {
-    return race_ai::probe::ProbeMenuMouse(buttons, dx, dy, wheel);
-  } catch (...) {
-    return false;
-  }
+void OnTick(std::uintptr_t, std::uint32_t, double, bool) noexcept {
+  Contained([] { return Menu().ui().OnTick(), true; });
 }
 
-void OnHostShutdown(uintptr_t) noexcept {
-  try {
-    race_ai::probe::ProbeMenuShutdown();
-  } catch (...) {
-  }
-  try {
-    race_ai::probe::StopProbeWorker();
-  } catch (...) {
-  }
-  try {
-    race_ai::probe::ProbeMenuShutdown();
-  } catch (...) {
-  }
-  LogLine("pengvin_mod_stopped", PENGVIN_LOG_INFO);
+void OnOverlay(std::uintptr_t, const pengvin_overlay_t* surface) noexcept {
+  Contained([=] { return Menu().ui().OnOverlay(surface), true; });
+}
+
+bool OnKey(std::uintptr_t, std::uint8_t vk, bool down, std::uint16_t repeats,
+           std::uint8_t modifiers) noexcept {
+  return Contained(
+      [=] { return Menu().ui().OnKey(vk, down, repeats, modifiers); });
+}
+
+bool OnMouse(std::uintptr_t, std::uint8_t buttons, std::int32_t, std::int32_t,
+             std::int32_t) noexcept {
+  return Contained([=] { return Menu().ui().OnMouse(buttons); });
+}
+
+void OnShutdown(std::uintptr_t) noexcept {
+  // The worker takes the hooks out and closes the settings screen.
+  race_ai::probe::RequestStop();
+  Contained([] { return g_worker.thread.join(), true; });
+  Log(PENGVIN_LOG_INFO, "stopped");
 }
 
 }  // namespace
 
 extern "C" __attribute__((visibility("default"))) bool pengvin_mod_entry(
     const pengvin_host_api_t* host, pengvin_mod_callbacks_t* callbacks) {
-  if (host == nullptr || callbacks == nullptr ||
-      host->abi_version != PENGVIN_MOD_ABI_VERSION) {
-    return false;
-  }
-  constexpr std::size_t kNeededHostSize =
+  // Up to the code API of ABI 1.6, the newest part that is used. Whatever the
+  // size covers is there, so nothing is asked about single functions later.
+  constexpr std::size_t kHostBytes =
       offsetof(pengvin_host_api_t, code) + sizeof(pengvin_code_api_t);
-  constexpr std::size_t kNeededCallbacksSize =
+  constexpr std::size_t kCallbacksBytes =
       offsetof(pengvin_mod_callbacks_t, shutdown) +
-      sizeof(callbacks->shutdown);
-  if (host->size < kNeededHostSize ||
-      callbacks->size < kNeededCallbacksSize) {
+      sizeof(pengvin_mod_callbacks_t::shutdown);
+  if (host == nullptr || callbacks == nullptr ||
+      host->abi_version != PENGVIN_MOD_ABI_VERSION || host->size < kHostBytes ||
+      callbacks->size < kCallbacksBytes) {
     return false;
   }
-  if (host->memory.read == nullptr || host->memory.write == nullptr ||
-      host->code.near_alloc == nullptr || host->code.near_protect == nullptr ||
-      host->code.near_free == nullptr || host->code.patch_paused == nullptr ||
-      host->input.focus == nullptr || host->input.block_title == nullptr ||
-      host->input.set_cursor_visible == nullptr) {
-    LogLine("pengvin_mod_entry_failed reason=missing_host_api",
-            PENGVIN_LOG_ERROR);
+  race_ai::probe::pengvin::SetHost(host);
+  if (!Contained([] { return race_ai::probe::IsGameSupported(); })) {
+    Log(PENGVIN_LOG_ERROR, "not started: the game is not build 1.0.2.1");
     return false;
   }
-  race_ai::probe::platform::SetHost(host);
-  std::string error;
-  if (!race_ai::probe::ValidateProbeBuild(&error)) {
-    const std::string line =
-        "build_rejected reason=" + (error.empty() ? "not_build_1.0.2.1" : error);
-    if (host->log != nullptr) {
-      host->log(host->ctx, PENGVIN_LOG_ERROR,
-                pengvin_utf8_t{
-                    reinterpret_cast<const std::uint8_t*>(line.data()),
-                    line.size()});
-    }
-    race_ai::probe::platform::SetHost(nullptr);
+  if (!Contained([] {
+        g_worker.thread =
+            std::thread([] { race_ai::probe::RunMod(nullptr); });
+        return true;
+      })) {
+    Log(PENGVIN_LOG_ERROR, "not started: no thread");
     return false;
   }
-  callbacks->user = 0;
-  callbacks->tick = &OnHostTick;
-  callbacks->overlay = &OnHostOverlay;
-  callbacks->on_key = &OnHostKey;
-  callbacks->on_mouse = &OnHostMouse;
-  callbacks->shutdown = &OnHostShutdown;
-  LogLine("pengvin_mod_entry_build=1.0.2.1 key=F12", PENGVIN_LOG_INFO);
-  if (!race_ai::probe::StartProbeWorker()) {
-    LogLine("pengvin_mod_entry_failed reason=worker_thread",
-            PENGVIN_LOG_ERROR);
-    race_ai::probe::platform::SetHost(nullptr);
-    return false;
-  }
+  callbacks->tick = &OnTick;
+  callbacks->overlay = &OnOverlay;
+  callbacks->on_key = &OnKey;
+  callbacks->on_mouse = &OnMouse;
+  callbacks->shutdown = &OnShutdown;
+  Log(PENGVIN_LOG_INFO, "started; F12 opens the settings");
   return true;
 }

@@ -31,30 +31,20 @@ Launcher's Mods tab.
 
 ## How the port is arranged
 
-- `src/core` is unchanged portable game logic.
-- `src/probe/include/race_ai/probe/platform.hpp` and
-  `src/probe/src/platform.cpp` are the platform seam: clocks, files, guarded
-  title memory, guarded atomics, and PengVIn host access.
-- `inline_detour.cpp` and `interpreter_tap.cpp` keep the original Win64
-  gateway design. On Windows they still use `VirtualAlloc`/`VirtualProtect`
-  and thread suspension; on Linux they build the same gateway in a page from
-  `code.near_alloc`, protect it with `code.near_protect`, and patch/restore
-  through `code.patch_paused` with expected bytes. The callbacks entered by
-  generated Win64 code are compiled with `__attribute__((ms_abi))`, and the
-  gateway reserves Win64 shadow space so SysV C++ code can run safely.
-- `src/probe/src/pengvin_entry.cpp` exports only `pengvin_mod_entry` (a linker
-  version script hides every other symbol). It checks the host ABI, validates
-  build 1.0.2.1, registers the overlay/input/shutdown callbacks and starts the
-  probe worker thread.
-- `plugin.cpp` uses the portable platform helpers for file polling, atomic
-  writes, timestamps and guarded reads instead of Win32 APIs. On Linux the
-  title base comes from `host->title_base` (no process scanning).
-- The settings screen (`ingame_menu.cpp`) uses `menu_view` unchanged and a
-  PengVIn overlay canvas on Linux, with `on_key`/`on_mouse` and mouse pointer
-  positions. While open it takes PengVIn focus, shows the cursor and blocks
-  title input. Saving uses `live_controls.json` in the mod's data folder.
-- `max_sound.cpp` uses Media Foundation on Windows and
-  `host->audio.clip_play_file` (libsndfile) on Linux.
+The game logic, the hooks, the settings screen's behaviour and the worker are
+the same source as on Windows. Only the `*_pengvin.cpp` files are for PengVIn;
+each has a `*_win32.cpp` beside it. `AGENTS.md` lists them and the rules for
+keeping both builds alike.
+
+- **Entry:** `pengvin_entry.cpp` exports only `pengvin_mod_entry` (a linker
+  version script hides every other symbol). It checks the host ABI and the game
+  build, starts the worker and passes the host's callbacks on.
+- **Hooks:** the gateways are the same Win64 code on both systems. Here they
+  are in memory from `code.near_alloc` and go in and out with
+  `code.patch_paused`, which checks the expected bytes. The C++ functions they
+  call are compiled with `__attribute__((ms_abi))`.
+- **Settings screen:** drawn on the PengVIn overlay. While open it takes
+  PengVIn's focus, shows the cursor and blocks the game's input.
 
 ## Data folder
 
@@ -73,5 +63,4 @@ and `reports/` live there. Put `verstappen.mp3`, `.m4a` or `.wav` beside
   modal while open and does not support dragging the panel.
 - Custom sounds are decoded by PengVIn's host audio decoder (libsndfile);
   formats it cannot decode (for example `.m4a` on some installs) are silent.
-- The Linux port has been built and its host/detour seams checked with a mock
-  host; it still needs a race in PengVIn to validate runtime behavior.
+- The port still needs a race in PengVIn to confirm how it behaves there.

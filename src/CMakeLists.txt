@@ -13,14 +13,27 @@ if(MSVC)
 endif()
 
 include(sources.cmake)
+# What each system does its own way; see AGENTS.md.
+if(WIN32)
+  list(APPEND race_ai_probe_core_sources probe/src/platform_win32.cpp)
+  list(APPEND race_ai_probe_sources
+    probe/src/code_patch_win32.cpp
+    probe/src/dll_entry.cpp
+    probe/src/ingame_menu_win32.cpp
+    probe/src/max_sound_win32.cpp)
+else()
+  list(APPEND race_ai_probe_core_sources probe/src/platform_pengvin.cpp)
+  list(APPEND race_ai_probe_sources
+    probe/src/code_patch_pengvin.cpp
+    probe/src/ingame_menu_pengvin.cpp
+    probe/src/max_sound_pengvin.cpp
+    probe/src/pengvin_entry.cpp)
+endif()
 
-if(NOT WIN32)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   include(CheckCXXCompilerFlag)
-  list(APPEND race_ai_probe_sources probe/src/pengvin_entry.cpp)
-  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    check_cxx_compiler_flag("-Wno-changes-meaning"
-      CHECK_CXX_COMPILER_FLAG_NO_CHANGES_MEANING)
-  endif()
+  check_cxx_compiler_flag("-Wno-changes-meaning"
+    CHECK_CXX_COMPILER_FLAG_NO_CHANGES_MEANING)
 endif()
 
 function(race_ai_platform_options target)
@@ -47,6 +60,10 @@ add_library(race_ai_probe_core STATIC ${race_ai_probe_core_sources})
 target_include_directories(race_ai_probe_core PUBLIC
   probe/include core/include third_party/pengvin)
 race_ai_platform_options(race_ai_probe_core)
+if(WIN32)
+  target_compile_definitions(race_ai_probe_core PUBLIC
+    WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+endif()
 
 add_library(race_ai SHARED ${race_ai_probe_sources})
 target_include_directories(race_ai PRIVATE probe/src)
@@ -55,8 +72,6 @@ target_compile_definitions(race_ai PRIVATE
 if(WIN32)
   target_link_libraries(race_ai PRIVATE
     race_ai_probe_core race_ai_core psapi gdiplus gdi32 user32 winmm ole32 mfuuid)
-  target_compile_definitions(race_ai PRIVATE
-    WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
   target_compile_options(race_ai PRIVATE /W4 /permissive- /EHsc)
 else()
   find_package(Threads REQUIRED)
