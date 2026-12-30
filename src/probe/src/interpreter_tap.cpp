@@ -15,6 +15,8 @@ namespace {
 constexpr std::size_t kGatewaySize = 0x1000;
 constexpr std::size_t kPatchOffset = 8;
 constexpr std::size_t kPatchSize = 5;
+// What Windows lets every called function use above its return address.
+constexpr std::uint32_t kCallbackRoom = 0x20;
 
 std::uint64_t AddressOf(const void* pointer) {
   return reinterpret_cast<std::uint64_t>(pointer);
@@ -34,13 +36,9 @@ void* AllocateGatewayNear(std::uint64_t target, std::wstring* error) {
   constexpr std::uint64_t kStep = 0x10000;
   constexpr std::uint64_t kMaxDistance = 0x70000000;
   const std::uint64_t origin = target & ~(kStep - 1);
-  // Above the game if at all possible: only there can Windows be told that the
-  // gateway belongs to the interpreter (WriteUnwind).
-  for (const bool above : {true, false}) {
-    for (std::uint64_t distance = kStep; distance < kMaxDistance;
-         distance += kStep) {
-      const std::uint64_t candidate =
-          above ? origin + distance : origin - distance;
+  for (std::uint64_t distance = kStep; distance < kMaxDistance; distance += kStep) {
+    const std::uint64_t candidates[2] = {origin + distance, origin - distance};
+    for (std::uint64_t candidate : candidates) {
       if (candidate < kStep ||
           std::llabs(static_cast<long long>(candidate - target)) >= INT32_MAX) {
         continue;
@@ -80,12 +78,25 @@ std::vector<std::uint8_t> MakeGateway(std::uint64_t site,
                                       const std::uint8_t* original,
                                       std::size_t original_size,
                                       InterpreterTap::Callback callback,
+                                      std::size_t* pushes,
                                       std::size_t* covered) {
   std::vector<std::uint8_t> code;
   code.reserve(256);
   // Replay lea rcx,[rsp+a8]; vzeroupper; call r15. The real handler writes its
-  // result before the integer-only observer runs.
-  code.insert(code.end(), original, original + original_size);
+  // result before the integer-only observer runs. In front of the call the stack
+  // is made to look as if the interpreter had called this gateway: the address
+  // where it goes on lies on top. Whoever unwinds from here then finds the
+  // interpreter as if there were no tap, wherever the gateway lies.
+  const std::uint8_t* const call = original + original_size - kReplayedCallSize;
+  code.insert(code.end(), original, call);
+  Append(&code, {0xff, 0x35, 0x00, 0x00, 0x00, 0x00});  // push [resume]
+  const std::size_t after_push = code.size();
+  // Room for the handler's own use, which would overwrite that address, and
+  // eight bytes for the alignment.
+  static_assert(kReplayedCallRoom == 0x28);
+  Append(&code, {0x48, 0x83, 0xec, 0x28});  // sub rsp, 0x28
+  code.insert(code.end(), call, original + original_size);
+  *pushes = code.size();
   code.push_back(0x9c);
   const std::uint8_t first_pushes[] = {0x50, 0x51, 0x52, 0x53, 0x55, 0x56, 0x57};
   code.insert(code.end(), std::begin(first_pushes), std::end(first_pushes));
@@ -93,21 +104,28 @@ std::vector<std::uint8_t> MakeGateway(std::uint64_t site,
     code.push_back(0x41);
     code.push_back(low);
   }
-  // 16 pushes preserve alignment. old RSP+0xa8 equals current RSP+0x128.
-  Append(&code, {0x48, 0x8b, 0x14, 0x24});
-  Append(&code, {0x48, 0x8d, 0x8c, 0x24, 0x28, 0x01, 0x00, 0x00});
+  static_assert(kCallbackRoom == 0x20);
+  Append(&code, {0x48, 0x81, 0xec, 0x20, 0x00, 0x00, 0x00});  // sub rsp, 0x20
+  // 16 pushes preserve alignment. old RSP+0xa8 equals current RSP+0x178:
+  // 0x20 for the callback, 0x80 pushed, 0x28 for the handler, the address.
+  Append(&code, {0x48, 0x8b, 0x54, 0x24, 0x20});  // original r15
+  Append(&code, {0x48, 0x8d, 0x8c, 0x24, 0x78, 0x01, 0x00, 0x00});
   Append(&code, {0x48, 0xb8});
   AppendU64(&code, AddressOf(callback));
   Append(&code, {0xff, 0xd0});
   // One more, because the address that the call returns to counts as well.
   *covered = code.size() + 1;
+  Append(&code, {0x48, 0x81, 0xc4, 0x20, 0x00, 0x00, 0x00});  // add rsp, 0x20
   for (int low = 0x5f; low >= 0x58; --low) {
     code.push_back(0x41);
     code.push_back(static_cast<std::uint8_t>(low));
   }
   const std::uint8_t restores[] = {0x5f, 0x5e, 0x5d, 0x5b, 0x5a, 0x59, 0x58, 0x9d};
   code.insert(code.end(), std::begin(restores), std::end(restores));
+  Append(&code, {0x48, 0x8d, 0x64, 0x24, 0x30});  // lea rsp, [rsp+0x30]
   Append(&code, {0xff, 0x25, 0x00, 0x00, 0x00, 0x00});
+  const std::int32_t resume = static_cast<std::int32_t>(code.size() - after_push);
+  std::memcpy(code.data() + after_push - sizeof(resume), &resume, sizeof(resume));
   AppendU64(&code, site + original_size);
   return code;
 }
@@ -153,10 +171,11 @@ bool InterpreterTap::Install(std::uint64_t interpreter_site,
     error->assign(wide_error.begin(), wide_error.end());
     return false;
   }
+  std::size_t pushes = 0;
   std::size_t covered = 0;
   const std::vector<std::uint8_t> gateway =
       MakeGateway(interpreter_site, expected_site_bytes, expected_size,
-                  &InterpreterTap::Dispatch, &covered);
+                  &InterpreterTap::Dispatch, &pushes, &covered);
   if (gateway.size() > kUnwindEntryAt ||
       std::llabs(static_cast<long long>(AddressOf(gateway_) - interpreter_site)) >= INT32_MAX) {
     VirtualFree(gateway_, 0, MEM_RELEASE);
@@ -165,17 +184,8 @@ bool InterpreterTap::Install(std::uint64_t interpreter_site,
     return false;
   }
   std::memcpy(gateway_, gateway.data(), gateway.size());
-  DWORD64 base = 0;
-  const RUNTIME_FUNCTION* const interpreter =
-      RtlLookupFunctionEntry(interpreter_site, &base, nullptr);
-  // The lowest bit means that the entry only points to another one.
-  const bool unwinds = interpreter != nullptr && base < AddressOf(gateway_) &&
-                       AddressOf(gateway_) - base < 0xffff0000ull &&
-                       (interpreter->UnwindData & 1u) == 0;
-  if (unwinds) {
-    WriteUnwind(static_cast<std::uint8_t*>(gateway_), base, expected_size, 0,
-                covered, interpreter);
-  }
+  WriteUnwind(static_cast<std::uint8_t*>(gateway_), AddressOf(gateway_), pushes,
+              kCallbackRoom, covered, nullptr, kReplayedCallRoom);
   DWORD old_gateway_protect = 0;
   if (VirtualProtect(gateway_, kGatewaySize, PAGE_EXECUTE_READ,
                      &old_gateway_protect) == FALSE) {
@@ -217,7 +227,7 @@ bool InterpreterTap::Install(std::uint64_t interpreter_site,
     return false;
   }
   installed_.store(true, std::memory_order_release);
-  if (unwinds) AddUnwind(gateway_, base);
+  AddUnwind(gateway_, AddressOf(gateway_));
   return true;
 }
 
