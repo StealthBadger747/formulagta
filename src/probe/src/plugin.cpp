@@ -6825,13 +6825,30 @@ DWORD WINAPI WorkerMain(void*) {
         log.Line(line);
       }
     }
+    // The hooks are only prepared here. Their jumps are written further down,
+    // all of them while the threads stand still once.
+    std::vector<race_ai::probe::WaitingHook> waiting_hooks;
+    const auto after_prepare = [&](bool prepared,
+                                   race_ai::probe::PreparedHook* hook,
+                                   std::string failed, const char* line) {
+      if (prepared) {
+        race_ai::probe::WaitingHook waiting;
+        waiting.hook = hook;
+        waiting.went_in = line;
+        waiting.failed = std::move(failed);
+        waiting_hooks.push_back(std::move(waiting));
+      } else {
+        log.Line(line);
+      }
+    };
     if (game_base != 0 && !hook_attempted) {
       hook_attempted = true;
       void* site = reinterpret_cast<void*>(game_base + kScriptTickRva);
       std::string error;
-      hook_ok = g_detour.Install(site, kScriptTickPrologue,
+      hook_ok = g_detour.Prepare(site, kScriptTickPrologue,
                                  sizeof(kScriptTickPrologue),
-                                 sizeof(kScriptTickPrologue), &ObserveScriptTick,
+                                 sizeof(kScriptTickPrologue),
+                                 &ObserveScriptTick, nullptr,
                                  &error);
       char line[256];
       if (hook_ok) {
@@ -6841,7 +6858,7 @@ DWORD WINAPI WorkerMain(void*) {
       } else {
         std::snprintf(line, sizeof(line), "hook_failed reason=%s", error.c_str());
       }
-      log.Line(line);
+      after_prepare(hook_ok, &g_detour, "hook_failed", line);
 
     }
     if (game_base != 0 && !native_attempted) {
@@ -6852,7 +6869,7 @@ DWORD WINAPI WorkerMain(void*) {
         error = "native trace storage allocation failed";
       } else {
         const std::uint64_t site_address = game_base + kNativeCallRva;
-        native_ok = g_native_tap.Install(site_address, kNativeCallSequence,
+        native_ok = g_native_tap.Prepare(site_address, kNativeCallSequence,
                                          sizeof(kNativeCallSequence), &ObserveNativeCall,
                                          &error);
       }
@@ -6864,7 +6881,7 @@ DWORD WINAPI WorkerMain(void*) {
       } else {
         std::snprintf(line, sizeof(line), "native_hook_failed reason=%s", error.c_str());
       }
-      log.Line(line);
+      after_prepare(native_ok, &g_native_tap, "native_hook_failed", line);
     }
     if (game_base != 0 && !config_attempted) {
       config_attempted = true;
@@ -6881,11 +6898,11 @@ DWORD WINAPI WorkerMain(void*) {
                           1048576.0);
         log.Line(memory_line);
         std::string writer_error;
-        config_writer_ok = g_writer_detour.Install(
+        config_writer_ok = g_writer_detour.Prepare(
             reinterpret_cast<void*>(game_base + hook_sites::kConfigWriterRva),
             hook_sites::kConfigWriterPrologue,
             sizeof(hook_sites::kConfigWriterPrologue),
-            hook_sites::kConfigWriterPatchSize, &ObserveConfigWriter,
+            hook_sites::kConfigWriterPatchSize, &ObserveConfigWriter, nullptr,
             &writer_error);
         char line[320];
         if (config_writer_ok) {
@@ -6899,13 +6916,14 @@ DWORD WINAPI WorkerMain(void*) {
                         "config_writer_hook_failed reason=%s",
                         writer_error.c_str());
         }
-        log.Line(line);
+        after_prepare(config_writer_ok, &g_writer_detour,
+                      "config_writer_hook_failed", line);
 
         std::string consumer_error;
-        config_consumer_ok = g_consumer_detour.Install(
+        config_consumer_ok = g_consumer_detour.Prepare(
             reinterpret_cast<void*>(game_base + kConfigConsumerRva),
             kConfigConsumerPrologue, sizeof(kConfigConsumerPrologue),
-            sizeof(kConfigConsumerPrologue), &ObserveConfigConsumer,
+            sizeof(kConfigConsumerPrologue), &ObserveConfigConsumer, nullptr,
             &consumer_error);
         if (config_consumer_ok) {
           std::snprintf(
@@ -6917,17 +6935,19 @@ DWORD WINAPI WorkerMain(void*) {
                         "config_consumer_hook_failed reason=%s",
                         consumer_error.c_str());
         }
-        log.Line(line);
+        after_prepare(config_consumer_ok, &g_consumer_detour,
+                      "config_consumer_hook_failed", line);
       }
     }
     if (game_base != 0 && !drive_command_attempted) {
       drive_command_attempted = true;
       std::string error;
-      drive_command_ok = g_drive_command_detour.Install(
+      drive_command_ok = g_drive_command_detour.Prepare(
           reinterpret_cast<void*>(game_base + hook_sites::kDriveCommandRva),
           hook_sites::kDriveCommandPrologue,
           sizeof(hook_sites::kDriveCommandPrologue),
-          sizeof(hook_sites::kDriveCommandPrologue), &ObserveDriveCommand,
+          sizeof(hook_sites::kDriveCommandPrologue),
+          &ObserveDriveCommand, nullptr,
           &error);
       char line[320];
       if (drive_command_ok) {
@@ -6940,12 +6960,13 @@ DWORD WINAPI WorkerMain(void*) {
         std::snprintf(line, sizeof(line),
                       "drive_command_hook_failed reason=%s", error.c_str());
       }
-      log.Line(line);
+      after_prepare(drive_command_ok, &g_drive_command_detour,
+                    "drive_command_hook_failed", line);
     }
     if (game_base != 0 && !scalar_setters_attempted) {
       scalar_setters_attempted = true;
       std::string limit_error;
-      vehicle_limit_ok = g_vehicle_limit_detour.Install(
+      vehicle_limit_ok = g_vehicle_limit_detour.Prepare(
           reinterpret_cast<void*>(game_base + hook_sites::kVehicleLimitSetterRva),
           hook_sites::kVehicleLimitSetterPrologue,
           sizeof(hook_sites::kVehicleLimitSetterPrologue),
@@ -6962,10 +6983,11 @@ DWORD WINAPI WorkerMain(void*) {
         std::snprintf(line, sizeof(line), "vehicle_limit_hook_failed reason=%s",
                       limit_error.c_str());
       }
-      log.Line(line);
+      after_prepare(vehicle_limit_ok, &g_vehicle_limit_detour,
+                    "vehicle_limit_hook_failed", line);
 
       std::string scalar_error;
-      vehicle_scalar_ok = g_vehicle_scalar_detour.Install(
+      vehicle_scalar_ok = g_vehicle_scalar_detour.Prepare(
           reinterpret_cast<void*>(game_base + hook_sites::kVehicleScalarSetterRva),
           hook_sites::kVehicleScalarSetterPrologue,
           sizeof(hook_sites::kVehicleScalarSetterPrologue),
@@ -6981,17 +7003,18 @@ DWORD WINAPI WorkerMain(void*) {
         std::snprintf(line, sizeof(line), "vehicle_scalar_hook_failed reason=%s",
                       scalar_error.c_str());
       }
-      log.Line(line);
+      after_prepare(vehicle_scalar_ok, &g_vehicle_scalar_detour,
+                    "vehicle_scalar_hook_failed", line);
     }
     if (game_base != 0 && !vehicle_entity_attempted) {
       vehicle_entity_attempted = true;
       std::string error;
-      vehicle_entity_ok = g_vehicle_entity_detour.Install(
+      vehicle_entity_ok = g_vehicle_entity_detour.Prepare(
           reinterpret_cast<void*>(game_base + hook_sites::kVehicleMissionUpdateRva),
           hook_sites::kVehicleMissionUpdatePrologue,
           sizeof(hook_sites::kVehicleMissionUpdatePrologue),
           sizeof(hook_sites::kVehicleMissionUpdatePrologue),
-          &ObserveVehicleMissionUpdate, &error);
+          &ObserveVehicleMissionUpdate, nullptr, &error);
       char line[320];
       if (vehicle_entity_ok) {
         std::snprintf(
@@ -7004,16 +7027,17 @@ DWORD WINAPI WorkerMain(void*) {
         std::snprintf(line, sizeof(line), "vehicle_entity_hook_failed reason=%s",
                       error.c_str());
       }
-      log.Line(line);
+      after_prepare(vehicle_entity_ok, &g_vehicle_entity_detour,
+                    "vehicle_entity_hook_failed", line);
 
       std::string error_b;
-      const bool ok_b = g_vehicle_entity_b_detour.Install(
+      const bool ok_b = g_vehicle_entity_b_detour.Prepare(
           reinterpret_cast<void*>(
               game_base + hook_sites::kVehicleMissionUpdateBRva),
           hook_sites::kVehicleMissionUpdateBPrologue,
           sizeof(hook_sites::kVehicleMissionUpdateBPrologue),
           sizeof(hook_sites::kVehicleMissionUpdateBPrologue),
-          &ObserveVehicleMissionUpdateB, &error_b);
+          &ObserveVehicleMissionUpdateB, nullptr, &error_b);
       if (ok_b) {
         std::snprintf(
             line, sizeof(line),
@@ -7025,16 +7049,17 @@ DWORD WINAPI WorkerMain(void*) {
         std::snprintf(line, sizeof(line), "vehicle_entity_b_hook_failed reason=%s",
                       error_b.c_str());
       }
-      log.Line(line);
+      after_prepare(ok_b, &g_vehicle_entity_b_detour,
+                    "vehicle_entity_b_hook_failed", line);
 
       std::string error_c;
-      const bool ok_c = g_vehicle_entity_c_detour.Install(
+      const bool ok_c = g_vehicle_entity_c_detour.Prepare(
           reinterpret_cast<void*>(
               game_base + hook_sites::kVehicleMissionUpdateCRva),
           hook_sites::kVehicleMissionUpdateCPrologue,
           sizeof(hook_sites::kVehicleMissionUpdateCPrologue),
           sizeof(hook_sites::kVehicleMissionUpdateCPrologue),
-          &ObserveVehicleMissionUpdateC, &error_c);
+          &ObserveVehicleMissionUpdateC, nullptr, &error_c);
       if (ok_c) {
         std::snprintf(
             line, sizeof(line),
@@ -7046,7 +7071,8 @@ DWORD WINAPI WorkerMain(void*) {
         std::snprintf(line, sizeof(line), "vehicle_entity_c_hook_failed reason=%s",
                       error_c.c_str());
       }
-      log.Line(line);
+      after_prepare(ok_c, &g_vehicle_entity_c_detour,
+                    "vehicle_entity_c_hook_failed", line);
     }
     if (game_base != 0 && mode_a_hooks_requested && !mode_a_attempted) {
       mode_a_attempted = true;
@@ -7092,13 +7118,12 @@ DWORD WINAPI WorkerMain(void*) {
       }};
       for (std::size_t index = 0; index < specs.size(); ++index) {
         std::string error;
-        const bool installed = g_mode_a_detours[index].Install(
+        const bool prepared = g_mode_a_detours[index].Prepare(
             reinterpret_cast<void*>(game_base + specs[index].rva),
             specs[index].prologue, specs[index].bytes, specs[index].bytes,
             &ObserveScalarRegular, &ObserveModeACall, &error);
         char line[360];
-        if (installed) {
-          ++mode_a_hooks_ok;
+        if (prepared) {
           std::snprintf(
               line, sizeof(line),
               "mode_a_hook_installed site=%zu rva=0x%llX bytes=%zu "
@@ -7112,7 +7137,32 @@ DWORD WINAPI WorkerMain(void*) {
               static_cast<unsigned long long>(specs[index].rva),
               error.c_str());
         }
-        log.Line(line);
+        after_prepare(prepared, &g_mode_a_detours[index],
+                      "mode_a_hook_failed site=" + std::to_string(index), line);
+      }
+    }
+    if (!waiting_hooks.empty()) {
+      char line[64];
+      std::snprintf(line, sizeof(line), "hooks_prepared count=%zu",
+                    waiting_hooks.size());
+      log.Line(line);
+      race_ai::probe::WriteTogether(&waiting_hooks);
+      for (const race_ai::probe::WaitingHook& waiting : waiting_hooks) {
+        log.Line(waiting.error.empty()
+                     ? waiting.went_in.c_str()
+                     : (waiting.failed + " reason=" + waiting.error).c_str());
+      }
+      hook_ok = g_detour.installed();
+      native_ok = g_native_tap.installed();
+      config_writer_ok = g_writer_detour.installed();
+      config_consumer_ok = g_consumer_detour.installed();
+      drive_command_ok = g_drive_command_detour.installed();
+      vehicle_limit_ok = g_vehicle_limit_detour.installed();
+      vehicle_scalar_ok = g_vehicle_scalar_detour.installed();
+      vehicle_entity_ok = g_vehicle_entity_detour.installed();
+      mode_a_hooks_ok = 0;
+      for (const InlineDetour& detour : g_mode_a_detours) {
+        if (detour.installed()) ++mode_a_hooks_ok;
       }
     }
     if (g_consumer_detour.installed() &&

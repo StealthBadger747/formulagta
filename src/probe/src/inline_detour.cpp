@@ -299,7 +299,16 @@ bool InlineDetour::Prepare(void* site, const std::uint8_t* expected,
   return true;
 }
 
+CodeRange InlineDetour::Replaced() const noexcept {
+  return {AddressOf(site_), patch_size_};
+}
+
 bool InlineDetour::Write(const char** problem) noexcept {
+  // Another mod may have been here since Prepare.
+  if (std::memcmp(site_, expected_, patch_size_) != 0) {
+    *problem = "the bytes at the hook site changed before the jump was written";
+    return false;
+  }
   const std::uint64_t site_address = AddressOf(site_);
   std::array<std::uint8_t, 32> replacement{};
   replacement.fill(0xcc);
