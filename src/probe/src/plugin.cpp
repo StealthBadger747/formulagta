@@ -5321,7 +5321,8 @@ bool ReadLivePe(std::uint64_t base, PeEvidence* evidence) {
     return false;
   }
   const std::uint64_t optional = base + pe_offset + 24;
-  std::uint8_t fields[120];
+  // As far as the debug directory, the seventh of those behind the first 112 bytes.
+  std::uint8_t fields[112 + 7 * 8];
   if (!ReadProcessBlock(optional, fields, sizeof(fields))) {
     return false;
   }
@@ -5330,10 +5331,14 @@ bool ReadLivePe(std::uint64_t base, PeEvidence* evidence) {
   }
   PeEvidence result;
   std::memcpy(&result.image_size, fields + 56, 4);
+  std::uint32_t directories = 0;
   std::uint32_t debug_rva = 0;
   std::uint32_t debug_size = 0;
-  std::memcpy(&debug_rva, fields + 112 + 6 * 8, 4);
-  std::memcpy(&debug_size, fields + 112 + 6 * 8 + 4, 4);
+  std::memcpy(&directories, fields + 108, 4);
+  if (directories > 6) {
+    std::memcpy(&debug_rva, fields + 112 + 6 * 8, 4);
+    std::memcpy(&debug_size, fields + 112 + 6 * 8 + 4, 4);
+  }
   for (std::uint32_t offset = 0; debug_rva != 0 && offset + 28 <= debug_size &&
                                 offset < 28 * 16;
        offset += 28) {
@@ -5405,14 +5410,20 @@ std::uint64_t FindGameImage(PeEvidence* found_evidence, LogFile* log,
       ++*candidate_count;
       if (evidence.image_size >= 0x0a000000u && evidence.image_size <= 0x0c000000u &&
           log != nullptr) {
+        char guid[33] = {};
+        for (int i = 0; i < 16; ++i) {
+          std::snprintf(guid + 2 * i, 3, "%02x", evidence.code_view_guid[i]);
+        }
         char line[256];
         std::snprintf(line, sizeof(line),
-                      "pe_candidate base=0x%llX image_size=0x%X codeview=%s age=%u",
+                      "pe_candidate base=0x%llX image_size=0x%X codeview=%s age=%u "
+                      "guid=%s",
                       static_cast<unsigned long long>(base), evidence.image_size,
                       evidence.has_code_view ? "present" : "missing",
-                      evidence.code_view_age);
+                      evidence.code_view_age, guid);
         log->Line(line);
       }
+      // Some launchers leave no readable record. Then the code alone decides.
       const bool code_view_ok = !evidence.has_code_view ||
                                 race_ai::probe::IsExpectedBuild(evidence);
       if (code_view_ok && MatchesBuildFingerprints(base)) {
