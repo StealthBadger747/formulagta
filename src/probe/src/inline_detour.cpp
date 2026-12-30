@@ -72,14 +72,13 @@ bool WriteProtected(std::uint64_t address, const std::uint8_t* bytes,
     bool exchanged = false;
     auto* destination = reinterpret_cast<volatile __int64*>(address);
     for (unsigned attempt = 0; attempt < 16 && !exchanged; ++attempt) {
-      std::uint64_t comparison_lo = static_cast<std::uint64_t>(
-          _InterlockedCompareExchange64(destination, 0, 0));
-      std::uint64_t comparison_hi = static_cast<std::uint64_t>(
-          _InterlockedCompareExchange64(destination + 1, 0, 0));
+      // Both halves, the lower first. The exchange reads and writes all of it.
+      alignas(16) __int64 comparison[2] = {
+          _InterlockedCompareExchange64(destination, 0, 0),
+          _InterlockedCompareExchange64(destination + 1, 0, 0)};
       if (_InterlockedCompareExchange128(
               destination, static_cast<__int64>(replacement_hi),
-              static_cast<__int64>(replacement_lo),
-              reinterpret_cast<__int64*>(&comparison_lo)) != 0) {
+              static_cast<__int64>(replacement_lo), comparison) != 0) {
         exchanged = true;
       }
     }
