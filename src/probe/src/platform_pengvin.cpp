@@ -70,7 +70,12 @@ fs::path PrepareDataDirectory(ModuleHandle) {
     if (!entry->is_regular_file(skipped)) continue;
     const fs::path to = directory / entry->path().lexically_relative(bundled);
     fs::create_directories(to.parent_path(), skipped);
-    fs::copy_file(entry->path(), to, fs::copy_options::skip_existing, skipped);
+    if (fs::copy_file(entry->path(), to, fs::copy_options::skip_existing,
+                      skipped)) {
+      // The copy takes over the permissions, and the player may edit it.
+      fs::permissions(to, fs::perms::owner_write, fs::perm_options::add,
+                      skipped);
+    }
   }
   return directory;
 }

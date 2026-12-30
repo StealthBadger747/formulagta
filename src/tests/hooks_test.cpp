@@ -290,11 +290,15 @@ void TestFiles(pengvin_host_api_t* host) {
   const fs::path tracks = fs::path(package) / "race_ai" / "tracks";
   fs::create_directories(tracks);
   CHECK(platform::WriteFileAtomic(tracks / "t.json", "1", 1));
+  fs::permissions(tracks / "t.json", fs::perms(0444));
   fs::permissions(tracks, fs::perms(0555));
   host->mod_dir = pengvin::Utf8(package);
   host->data_dir = pengvin::Utf8(data);
   platform::PrepareDataDirectory(nullptr);
-  CHECK(platform::FileExists(fs::path(data) / "tracks" / "t.json"));
+  const fs::path copied = fs::path(data) / "tracks" / "t.json";
+  CHECK(platform::FileExists(copied));
+  CHECK((fs::status(copied).permissions() & fs::perms::owner_write) !=
+        fs::perms::none);
   CHECK(platform::WriteFileAtomic(fs::path(data) / "tracks" / "new", "1", 1));
   fs::permissions(tracks, fs::perms(0755));
   fs::remove_all(folder);
