@@ -9,13 +9,6 @@
 namespace race_ai::probe {
 namespace {
 
-struct Gta6NativeCallCtx {
-  std::uint64_t* args;
-  std::uint64_t* result;
-  std::int32_t arg_count;
-  std::int32_t reserved;
-};
-
 thread_local std::uint32_t tls_source_script = 0;
 thread_local std::uint32_t tls_source_thread = 0;
 
@@ -251,7 +244,7 @@ void NativeTrace::ObserveHistogram(std::uint32_t source,
   if (!histogram_ || source == 0 || handler_rva == 0 || call_context == nullptr) {
     return;
   }
-  const auto* frame = static_cast<const Gta6NativeCallCtx*>(call_context);
+  const auto* frame = static_cast<const NativeCallContext*>(call_context);
   if (frame->args == nullptr || frame->result == nullptr || frame->arg_count < 0) {
     return;
   }
@@ -340,7 +333,7 @@ void NativeTrace::PublishCall(std::uint64_t qpc, std::uint32_t handler_rva,
   if (!burst_calls_ || call_context == nullptr) {
     return;
   }
-  const auto* frame = static_cast<const Gta6NativeCallCtx*>(call_context);
+  const auto* frame = static_cast<const NativeCallContext*>(call_context);
   if (frame->args == nullptr || frame->result == nullptr || frame->arg_count < 0) {
     return;
   }
@@ -774,7 +767,7 @@ void NativeTrace::ObserveCoordinateJump(std::uint64_t qpc,
     if (++spins >= 4096) return;
     _mm_pause();
   }
-  const auto* frame = static_cast<const Gta6NativeCallCtx*>(call_context);
+  const auto* frame = static_cast<const NativeCallContext*>(call_context);
   const std::uint32_t xy = static_cast<std::uint32_t>(frame->result[0]);
   const std::uint32_t x_bits = xy;
   const std::uint32_t y_bits = static_cast<std::uint32_t>(frame->result[0] >> 32);
@@ -877,7 +870,7 @@ bool NativeTrace::Interesting(std::uint32_t source) const noexcept {
 void NativeTrace::ObservePlayer(NativeKind kind, std::uint32_t source,
                                 std::uint64_t qpc,
                                 const void* call_context) noexcept {
-  const auto* frame = static_cast<const Gta6NativeCallCtx*>(call_context);
+  const auto* frame = static_cast<const NativeCallContext*>(call_context);
   if (kind == NativeKind::kGetPlayerPedId) {
     if (source != 0) player_.OnPlayerNamed(frame->result[1]);
     return;
@@ -957,7 +950,7 @@ void NativeTrace::Observe(void* call_context, void* handler) noexcept {
     default: break;
   }
 
-  const auto* frame = static_cast<const Gta6NativeCallCtx*>(call_context);
+  const auto* frame = static_cast<const NativeCallContext*>(call_context);
   if (frame->args == nullptr || frame->result == nullptr || frame->arg_count < 0) {
     return;
   }

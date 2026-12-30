@@ -65,10 +65,11 @@ void OnShutdown(std::uintptr_t) noexcept {
 
 extern "C" __attribute__((visibility("default"))) bool pengvin_mod_entry(
     const pengvin_host_api_t* host, pengvin_mod_callbacks_t* callbacks) {
-  // Up to the code API of ABI 1.6, the newest part that is used. Whatever the
+  // Up to native_watch of ABI 1.6, the last part that is used. Whatever the
   // size covers is there, so nothing is asked about single functions later.
   constexpr std::size_t kHostBytes =
-      offsetof(pengvin_host_api_t, code) + sizeof(pengvin_code_api_t);
+      offsetof(pengvin_host_api_t, native_watch) +
+      sizeof(pengvin_native_watch_api_t);
   constexpr std::size_t kCallbacksBytes =
       offsetof(pengvin_mod_callbacks_t, shutdown) +
       sizeof(pengvin_mod_callbacks_t::shutdown);

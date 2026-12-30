@@ -31,6 +31,7 @@ Native code is chosen by file name in `src/CMakeLists.txt`, not by `#ifdef`. Sha
 | `race_ai/probe/platform.hpp` | clocks, file helpers, atomics | guarded memory, durable files, data folder, finding the game |
 | `code_patch.hpp` | `jump_patch.cpp` and both hooks on top of it | near memory, exchanging code while threads are paused |
 | `ingame_menu.hpp` | `ingame_menu.cpp`, `menu_view.cpp` | window or overlay, keys, mouse |
+| `script_watch.hpp` | | seeing which script runs and what it calls: hooks or `native_watch` |
 | `max_sound.hpp` | finding the file, the thread | decoding and playing |
 | `plugin.hpp` | `plugin.cpp` | the entry points |
 
@@ -45,6 +46,7 @@ Native code is chosen by file name in `src/CMakeLists.txt`, not by `#ifdef`. Sha
 - **Hook callbacks run on the game's threads.** They do not allocate, block, write files or throw.
 - **PengVIn callbacks** never throw into the host. `pengvin_mod_entry` checks `host->size` once, so later code does not test single functions for null. If you use a newer part of the ABI, raise that check and `abi` in `package/pengvin/mod.toml` together.
 - **Text for PengVIn** goes through `pengvin::Utf8()`. `PENGVIN_UTF8_LIT` on a `const char*` silently cuts the text to 7 bytes.
+- **Places PengVIn uses itself are not hooked or compared on Linux:** the script tick `0x3DE2550` and the interpreter's call of natives `0x3DE7503`. Other mods depend on them too. To see one more native there, add it to `script_watch_pengvin.cpp`; racing needs the ones in `kNeeded`. Before hooking a new place, look for its address in PengVIn's source.
 - **File formats** (`*.bin`, `*.json`, `probe.log`) are the same on both systems.
 - **Line endings:** some files in `src/probe` have CRLF, and Git keeps them byte for byte. Leave them as they are.
 - **Comments** say why, in plain and short sentences. Match the file around them.
@@ -65,8 +67,16 @@ cmake --build build --config Release --parallel
 python tools/pack.py build/Release/race_ai.dll
 ```
 
-There are no automated tests. CI builds and packs both, and checks that `race_ai.so` exports nothing but `pengvin_mod_entry`. Before calling a change done:
+CI builds and packs both, and checks that `race_ai.so` exports nothing but `pengvin_mod_entry`. On Linux it also runs the tests in `src/tests`, which need no game:
 
-- Both builds pass. If you could only build one, say so.
+```sh
+cmake -S src -B build -DFORMULA_GTA_TESTS=ON
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+They use a stand-in for PengVIn, so they show that our side works, not that the game does. Before calling a change done:
+
+- Both builds and the tests pass. If you could only build one, say so.
 - A change to hooks, memory access or the menu was tried in the game on each system it touches, or you say that it was not.
 - Changes a player notices are in `CHANGELOG.md`.

@@ -20,20 +20,17 @@ if(WIN32)
     probe/src/code_patch_win32.cpp
     probe/src/dll_entry.cpp
     probe/src/ingame_menu_win32.cpp
-    probe/src/max_sound_win32.cpp)
+    probe/src/interpreter_tap.cpp
+    probe/src/max_sound_win32.cpp
+    probe/src/script_watch_win32.cpp)
 else()
   list(APPEND race_ai_probe_core_sources probe/src/platform_pengvin.cpp)
   list(APPEND race_ai_probe_sources
     probe/src/code_patch_pengvin.cpp
     probe/src/ingame_menu_pengvin.cpp
     probe/src/max_sound_pengvin.cpp
-    probe/src/pengvin_entry.cpp)
-endif()
-
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-  include(CheckCXXCompilerFlag)
-  check_cxx_compiler_flag("-Wno-changes-meaning"
-    CHECK_CXX_COMPILER_FLAG_NO_CHANGES_MEANING)
+    probe/src/pengvin_entry.cpp
+    probe/src/script_watch_pengvin.cpp)
 endif()
 
 function(race_ai_platform_options target)
@@ -44,10 +41,6 @@ function(race_ai_platform_options target)
       -fvisibility=hidden -fvisibility-inlines-hidden)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
       target_compile_options(${target} PRIVATE -fno-gnu-unique)
-    endif()
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
-       AND CHECK_CXX_COMPILER_FLAG_NO_CHANGES_MEANING)
-      target_compile_options(${target} PRIVATE -Wno-changes-meaning)
     endif()
   endif()
 endfunction()
@@ -84,4 +77,10 @@ else()
     PREFIX "" OUTPUT_NAME "race_ai"
     CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
   race_ai_platform_options(race_ai)
+endif()
+
+option(FORMULA_GTA_TESTS "Build the tests, which need no game" OFF)
+if(FORMULA_GTA_TESTS AND NOT WIN32)
+  enable_testing()
+  add_subdirectory(tests)
 endif()

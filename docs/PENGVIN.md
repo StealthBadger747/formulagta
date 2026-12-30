@@ -43,6 +43,11 @@ keeping both builds alike.
   are in memory from `code.near_alloc` and go in and out with
   `code.patch_paused`, which checks the expected bytes. The C++ functions they
   call are compiled with `__attribute__((ms_abi))`.
+- **Scripts:** the Windows build hooks the script interpreter. PengVIn uses the
+  same places for its script tick and native watches, so here the mod asks
+  PengVIn (`native_watch`) to report the natives it needs: the five that show
+  where the player's car is and where checkpoints are put on the map. PengVIn
+  can share these with other mods.
 - **Settings screen:** drawn on the PengVIn overlay. While open it takes
   PengVIn's focus, shows the cursor and blocks the game's input.
 
@@ -63,4 +68,10 @@ and `reports/` live there. Put `verstappen.mp3`, `.m4a` or `.wav` beside
   modal while open and does not support dragging the panel.
 - Custom sounds are decoded by PengVIn's host audio decoder (libsndfile);
   formats it cannot decode (for example `.m4a` on some installs) are silent.
+- Diagnostic logs have no script ticks, and only the natives the mod knows by
+  name instead of every call.
+- If another mod changes the script interpreter in a way PengVIn does not know,
+  PengVIn ends the watches. The mod then does not see checkpoints or the
+  player's car. `probe.log` says `native_hook_failed`, or PengVIn's own log says
+  that the watches ended.
 - The port still needs a race in PengVIn to confirm how it behaves there.

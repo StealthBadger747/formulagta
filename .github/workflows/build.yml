@@ -65,9 +65,11 @@ jobs:
       - name: Configure
         run: >-
           cmake -S src -B build -DCMAKE_BUILD_TYPE=Release
-          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DFORMULA_GTA_TESTS=ON
       - name: Build
         run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --no-tests=error
       - name: Check native mod binary
         run: |
           file build/race_ai.so

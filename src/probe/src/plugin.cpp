@@ -2,9 +2,9 @@
 
 #include "inline_detour.hpp"
 #include "ingame_menu.hpp"
-#include "interpreter_tap.hpp"
 #include "hook_sites.hpp"
 #include "problem_report.hpp"
+#include "script_watch.hpp"
 
 #include "race_ai/probe/build_identity.hpp"
 #include "race_ai/probe/native_config_trace.hpp"
@@ -48,7 +48,6 @@ using race_ai::core::FeedEvent;
 using race_ai::core::FeedKind;
 using race_ai::probe::InlineDetour;
 using race_ai::probe::OriginalEntryState;
-using race_ai::probe::InterpreterTap;
 using race_ai::probe::ConfigTrace;
 using race_ai::probe::ConfigTraceEvent;
 using race_ai::probe::ConfigTraceKind;
@@ -80,6 +79,7 @@ using race_ai::core::LiveMenuParseStatus;
 using race_ai::probe::platform::BoundedReadResult;
 namespace hook_sites = race_ai::probe::hook_sites;
 namespace platform = race_ai::probe::platform;
+namespace script_watch = race_ai::probe::script_watch;
 
 constexpr std::uint64_t kVehicleFieldSamplePeriodTicks = 379200000ull;
 constexpr std::uint64_t kVehicleFieldTscHz = 3792000000ull;
@@ -2675,14 +2675,6 @@ class ModeARing final {
   std::uint64_t dropped_ = 0;
 };
 
-constexpr std::uint64_t kScriptTickRva = 0x03DE2550u;
-constexpr std::uint8_t kScriptTickPrologue[19] = {
-    0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57,
-    0x55, 0x53, 0x48, 0x81, 0xec, 0xd8, 0x04, 0x00, 0x00};
-constexpr std::uint64_t kNativeCallRva = 0x03DE7503u;
-constexpr std::uint8_t kNativeCallSequence[14] = {
-    0x48, 0x8d, 0x8c, 0x24, 0xa8, 0x00, 0x00, 0x00,
-    0xc5, 0xf8, 0x77, 0x41, 0xff, 0xd7};
 constexpr std::uint64_t kConfigConsumerRva = 0x01751B20u;
 constexpr std::uint8_t kConfigConsumerPrologue[8] = {
     0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54};
@@ -2801,8 +2793,6 @@ IngameMenuRuntime g_ingame_menu;
 std::atomic<std::uint64_t> g_driver_policy_modified{0};
 std::atomic<std::uint64_t> g_driver_policy_mistakes{0};
 ScriptRegistry g_scripts;
-InlineDetour g_detour;
-InterpreterTap g_native_tap;
 NativeTrace g_native_trace;
 ConfigTrace g_config_trace;
 InlineDetour g_writer_detour;
@@ -2816,36 +2806,47 @@ InlineDetour g_vehicle_entity_c_detour;
 std::array<InlineDetour, 11> g_mode_a_detours;
 std::array<std::atomic<std::uint64_t>, 3> g_vehicle_entity_hook_hits{};
 
-void ObserveScriptTick(void*, void* vm_context, void*) noexcept {
-  if (vm_context == nullptr) {
-    return;
+struct RunningScript {
+  std::uint32_t hash = 0;
+  std::uint32_t thread_id = 0;
+  std::uint8_t state = 0;
+};
+
+// Notes whose native calls follow on this thread. A malformed transient thread
+// object is ignored without touching the game.
+bool SeeScript(const void* script_thread, RunningScript* script) noexcept {
+  if (script_thread == nullptr) {
+    return false;
   }
-  // A malformed transient VM context is ignored without touching the game.
-  const std::uint64_t context = reinterpret_cast<std::uint64_t>(vm_context);
+  const std::uint64_t context = reinterpret_cast<std::uint64_t>(script_thread);
   std::uint8_t live = 0;
   if (!platform::CopyGuarded(context + 0x10, &live, sizeof(live)) ||
       live != 1) {
-    return;
+    return false;
   }
   std::uint64_t thread = 0;
   if (!platform::CopyGuarded(context + 0x08, &thread, sizeof(thread)) ||
       thread == 0) {
-    return;
+    return false;
   }
-  std::uint32_t script_hash = 0;
-  std::uint32_t thread_id = 0;
-  std::uint8_t thread_state = 0;
-  if (!platform::CopyGuarded(thread + 0x2b8, &script_hash,
-                             sizeof(script_hash)) ||
-      !platform::CopyGuarded(thread + 0x348, &thread_id,
-                             sizeof(thread_id)) ||
-      !platform::CopyGuarded(thread + 0x344, &thread_state,
-                             sizeof(thread_state))) {
-    return;
+  if (!platform::CopyGuarded(thread + 0x2b8, &script->hash,
+                             sizeof(script->hash)) ||
+      !platform::CopyGuarded(thread + 0x348, &script->thread_id,
+                             sizeof(script->thread_id)) ||
+      !platform::CopyGuarded(thread + 0x344, &script->state,
+                             sizeof(script->state))) {
+    return false;
   }
-  g_native_trace.SetCurrentScript(script_hash, thread_id);
-  g_config_trace.SetCurrentScript(script_hash, thread_id);
-  g_scripts.Observe(script_hash, thread_id, thread_state);
+  g_native_trace.SetCurrentScript(script->hash, script->thread_id);
+  g_config_trace.SetCurrentScript(script->hash, script->thread_id);
+  return true;
+}
+
+void ObserveScriptTick(const void* script_thread) noexcept {
+  RunningScript script;
+  if (SeeScript(script_thread, &script)) {
+    g_scripts.Observe(script.hash, script.thread_id, script.state);
+  }
 }
 
 // The game puts each checkpoint on the map as the player's next target.
@@ -2888,7 +2889,10 @@ void ObserveRaceMarker(const void* call_context, const void* handler) noexcept {
   g_race_feed.Push(event);
 }
 
-void ObserveNativeCall(void* call_context, void* handler) noexcept {
+void ObserveNativeCall(const void* script_thread, void* call_context,
+                       void* handler) noexcept {
+  RunningScript script;
+  SeeScript(script_thread, &script);
   g_native_trace.Observe(call_context, handler);
   ObserveRaceMarker(call_context, handler);
 }
@@ -5086,12 +5090,10 @@ constexpr std::uint8_t kDriveToCoord[] = {
     0x00, 0x48, 0x89, 0xcf, 0x78, 0x7c};
 
 constexpr CodeFingerprint kFingerprints[] = {
-    {kScriptTickRva, kScriptTickPrologue, sizeof(kScriptTickPrologue)},
     {0x03e85810u, kGetGameTimer, sizeof(kGetGameTimer)},
     {0x04a8c870u, kRubberBandingSet, sizeof(kRubberBandingSet)},
     {0x04bd6770u, kDriverAbility, sizeof(kDriverAbility)},
     {0x044c9120u, kDriveToCoord, sizeof(kDriveToCoord)},
-    {kNativeCallRva, kNativeCallSequence, sizeof(kNativeCallSequence)},
     {hook_sites::kDriveCommandRva, hook_sites::kDriveCommandPrologue,
      sizeof(hook_sites::kDriveCommandPrologue)},
     {hook_sites::kVehicleLimitSetterRva,
@@ -5110,7 +5112,7 @@ bool MatchesBuildFingerprints(std::uint64_t base) {
       return false;
     }
   }
-  return true;
+  return script_watch::MatchesBuild(base);
 }
 
 bool ReadLivePe(std::uint64_t base, PeEvidence* evidence) {
@@ -6439,44 +6441,25 @@ RunResult RunMod(platform::ModuleHandle module) {
     }
     if (game_base != 0 && !hook_attempted) {
       hook_attempted = true;
-      void* site = reinterpret_cast<void*>(game_base + kScriptTickRva);
-      std::string error;
-      hook_ok = g_detour.Install(site, kScriptTickPrologue,
-                                 sizeof(kScriptTickPrologue),
-                                 sizeof(kScriptTickPrologue), &ObserveScriptTick,
-                                 &error);
-      char line[256];
-      if (hook_ok) {
-        std::snprintf(line, sizeof(line),
-                      "hook_installed rva=0x%llX bytes=19 expected_prologue=matched",
-                      static_cast<unsigned long long>(kScriptTickRva));
-      } else {
-        std::snprintf(line, sizeof(line), "hook_failed reason=%s", error.c_str());
-      }
-      log.Line(line);
-
+      std::string text;
+      hook_ok = script_watch::WatchTicks(game_base, &ObserveScriptTick, &text);
+      log.Line(((hook_ok ? "hook_installed " : "hook_failed reason=") + text)
+                   .c_str());
     }
     if (game_base != 0 && !native_attempted) {
       native_attempted = true;
-      std::string error;
+      std::string text;
       const NativeTrace::Keep keep{keep_logs, engine_logs};
       if (!g_native_trace.Configure(game_base, keep)) {
-        error = "native trace storage allocation failed";
+        text = "native trace storage allocation failed";
       } else {
-        const std::uint64_t site_address = game_base + kNativeCallRva;
-        native_ok = g_native_tap.Install(site_address, kNativeCallSequence,
-                                         sizeof(kNativeCallSequence), &ObserveNativeCall,
-                                         &error);
+        native_ok = script_watch::WatchNatives(
+            game_base, keep_logs || engine_logs, &ObserveNativeCall, &text);
       }
-      char line[256];
-      if (native_ok) {
-        std::snprintf(line, sizeof(line),
-                      "native_hook_installed rva=0x%llX bytes=14 patch_offset=8 expected=matched",
-                      static_cast<unsigned long long>(kNativeCallRva));
-      } else {
-        std::snprintf(line, sizeof(line), "native_hook_failed reason=%s", error.c_str());
-      }
-      log.Line(line);
+      log.Line(((native_ok ? "native_hook_installed "
+                           : "native_hook_failed reason=") +
+                text)
+                   .c_str());
     }
     if (game_base != 0 && !config_attempted) {
       config_attempted = true;
@@ -7503,23 +7486,12 @@ RunResult RunMod(platform::ModuleHandle module) {
       restore_error += error;
     }
   }
-  if (g_native_tap.installed()) {
+  {
     std::string error;
-    if (!g_native_tap.Restore(&error)) {
+    if (!script_watch::Stop(&error)) {
       restored = false;
       if (!restore_error.empty()) restore_error += "; ";
       restore_error += error;
-    }
-  }
-  if (g_detour.installed()) {
-    std::string script_restore_error;
-    const bool script_restored = g_detour.Restore(&script_restore_error);
-    if (!script_restored) {
-      restored = false;
-      if (!restore_error.empty()) {
-        restore_error += "; ";
-      }
-      restore_error += script_restore_error;
     }
   }
   if (g_ingame_menu.started()) {
@@ -7784,9 +7756,9 @@ RunResult RunMod(platform::ModuleHandle module) {
                 "native_hook=%s native_in_flight=%u native_observed=%llu native_dropped=%llu "
                 "histogram_dropped=%llu",
                 hook_ok ? "true" : "false", restored ? "true" : "false",
-                g_detour.in_flight(),
+                script_watch::TicksInFlight(),
                 static_cast<unsigned long long>(g_scripts.total_ticks()),
-                native_ok ? "true" : "false", g_native_tap.in_flight(),
+                native_ok ? "true" : "false", script_watch::NativesInFlight(),
                 static_cast<unsigned long long>(g_native_trace.observed()),
                 static_cast<unsigned long long>(g_native_trace.dropped()),
                 static_cast<unsigned long long>(

@@ -201,6 +201,14 @@ struct NativeHistogramEntry {
   std::uint64_t sample_result[4] = {};
 };
 
+// What the game hands a native: its arguments and where its result goes.
+struct NativeCallContext {
+  const std::uint64_t* args;
+  const std::uint64_t* result;
+  std::int32_t arg_count;
+  std::int32_t reserved;
+};
+
 // Allocation-free producer storage. One consumer drains completed records in
 // order. The read-only capability probe needs a longer capture than the
 // shipping runtime: at the measured GTA VI 1.0.2.1 rate, 262144 records filled
