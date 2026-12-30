@@ -30,11 +30,27 @@ Now, for Claude's summary of our release:
 <!-- ============ YOUR PART ENDS HERE ============ -->
 
 **[Download](https://github.com/pancakeofwallst/formulagta/releases/latest)** ·
-[Install](#install) · [Launchers](#launchers) · [Settings](#settings) · [Courses](#courses) · [Known limits](#known-limits) · [Report a problem](#something-wrong)
+[What's new](#whats-new) · [Install](#install) · [Launchers](#launchers) · [Settings](#settings) · [Courses](#courses) · [Known limits](#known-limits) · [Report a problem](#something-wrong)
 
 > [!NOTE]
 > This is a **release candidate** for 1.0, for game build **1.0.2.1**. It runs in [ten launchers](#launchers). It has been raced
 > a lot, but only on one PC so far. If it misbehaves on yours, please [say so](#something-wrong).
+
+## What's new
+
+**In the next version.** These are finished in the code here, but not in the 1.0.0-rc.1 download yet:
+
+- **[Fun mode](#fun-mode)**, a new switch in the F12 window. Drivers ahead of you ease off until you catch them, and those far
+  ahead ease off most. The field stays closer together, and a crash no longer has to end your race. Nobody gets extra speed or
+  grip, and it stays off until you switch it on.
+- **Crash reports.** When the game crashes, the mod writes down what went wrong. At the next start it asks whether you want to
+  report it, and if you do, opens a filled-in form on GitHub and the folder with the file to attach. The mod itself still sends
+  nothing. [More about it](#something-wrong)
+- **A fix for some crashes.** When something goes wrong inside a function the mod has hooked, the game's own error handling gets
+  to deal with it again. Before, the game could close although it would have coped.
+
+To update once it is out, copy the new files over the old ones. Your settings and what the drivers have learned stay. All versions
+are in the [changelog](CHANGELOG.md).
 
 ## What it does
 
@@ -141,7 +157,8 @@ For close races rather than fair ones. It keeps the game's rubber banding off an
   lower difficulty, by up to about 10% of a lap, and by half as much once you are right behind them. How much that comes to
   differs from course to course.
 - **Drivers far ahead ease off twice as much.** From 5 seconds up the road it rises, up to about 20% of a lap from 8 seconds on,
-  so that the field closes up and you can come back from a crash. Once they are within reach they race as above.
+  so that the field closes up and you can come back from a crash. Once they are within reach they race as above. In races on the
+  Intermediate Loop it really cost them about 13% of a lap far ahead and about 6% closer to you.
 - **Drivers behind you** race at the difficulty you chose. They are never sped up to reach you.
 - **Drivers you pass** get back up to speed over about 25 seconds, so that you have a moment to get away.
 
@@ -181,6 +198,7 @@ These have a practised line:
 - On Medium the difference to Hard is small and does not show in every race.
 - The first wet race on a course is the most careful one, because the drivers learn each car's grip in the wet afresh.
 - A car that crashed far away from you and was put back on the track by the game sometimes crawls along until you come near.
+- Fun mode has been raced on one course so far, the Intermediate Loop. With the field closer together, cars may touch more often.
 - The extra speed in Verstappen mode was measured on the Gellhorn circuits. Elsewhere it is a careful estimate.
 
 ## Something wrong?
