@@ -34,13 +34,13 @@
 #include <cstdlib>
 #include <cmath>
 #include <cstring>
+#include <cwchar>
 #include <deque>
 #include <exception>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -84,6 +84,21 @@ namespace hook_sites = race_ai::probe::hook_sites;
 
 constexpr std::uint64_t kVehicleFieldSamplePeriodTicks = 379200000ull;
 constexpr std::uint64_t kVehicleFieldTscHz = 3792000000ull;
+
+// Holds one of the locks below, and lets go of it when something throws too:
+// the game's threads wait for them, and would for ever.
+class SpinHold final {
+ public:
+  explicit SpinHold(std::atomic_flag& flag) noexcept : flag_(flag) {
+    while (flag_.test_and_set(std::memory_order_acquire)) _mm_pause();
+  }
+  ~SpinHold() { flag_.clear(std::memory_order_release); }
+  SpinHold(const SpinHold&) = delete;
+  SpinHold& operator=(const SpinHold&) = delete;
+
+ private:
+  std::atomic_flag& flag_;
+};
 
 class DriverSkillRuntime final {
  public:
@@ -160,6 +175,9 @@ class DriverSkillRuntime final {
 
   bool enabled() const noexcept {
     return enabled_.load(std::memory_order_acquire);
+  }
+  void SwitchOff() noexcept {
+    enabled_.store(false, std::memory_order_release);
   }
 
   race_ai::core::DriverPolicyDecision Evaluate(
@@ -533,7 +551,7 @@ class TrackGuideRuntime final {
                  const race_ai::core::DriverPolicyConfig& policy,
                  std::uint32_t race_seed,
                  const std::vector<TrackGuideVariantConfig>& variants) {
-    while (lock_.test_and_set(std::memory_order_acquire)) _mm_pause();
+    const SpinHold hold(lock_);
     SetPathLocked(path);
     policy_ = policy;
     variants_ = NormalizeVariants(variants);
@@ -557,7 +575,6 @@ class TrackGuideRuntime final {
     mistakes_ = 0;
     enabled_.store(ok && policy_.enabled && path_ != nullptr,
                    std::memory_order_release);
-    lock_.clear(std::memory_order_release);
     return ok;
   }
 
@@ -570,7 +587,7 @@ class TrackGuideRuntime final {
                    const race_ai::core::PlannedPath* trial = nullptr,
                    const std::vector<const race_ai::core::PlannedPath*>& plans =
                        {}) {
-    while (lock_.test_and_set(std::memory_order_acquire)) _mm_pause();
+    const SpinHold hold(lock_);
     if (new_race) {
       const double now_sec = static_cast<double>(GetTickCount64()) * 0.001;
       mixed_grid_.NewRace(now_sec);
@@ -603,14 +620,13 @@ class TrackGuideRuntime final {
       }
     }
     allowed_ = allowed;
-    lock_.clear(std::memory_order_release);
     return reference;
   }
 
   bool UpdateConfig(const race_ai::core::DriverPolicyConfig& policy,
                     std::uint32_t race_seed,
                     const std::vector<TrackGuideVariantConfig>& variants) {
-    while (lock_.test_and_set(std::memory_order_acquire)) _mm_pause();
+    const SpinHold hold(lock_);
     bool ok = true;
     bool fresh_slots = false;
     if (policy.enabled && path_ != nullptr && !slots_) {
@@ -619,7 +635,7 @@ class TrackGuideRuntime final {
     }
     if (policy.enabled && path_ == nullptr) ok = false;
     if (policy.enabled && slots_ == nullptr) ok = false;
-    const std::vector<TrackGuideVariantConfig> next_variants =
+    std::vector<TrackGuideVariantConfig> next_variants =
         NormalizeVariants(variants);
     const race_ai::core::TrackGuideConfig next_config =
         GuideConfig(policy, next_variants.front().config);
@@ -647,7 +663,8 @@ class TrackGuideRuntime final {
     }
     if (ok) {
       policy_ = policy;
-      variants_ = next_variants;
+      // Moved, because a copy that fails can leave none, and there must be one.
+      variants_ = std::move(next_variants);
       tuning_ = variants_.front().config;
       guide_config_ = next_config;
       race_seed_ = race_seed;
@@ -655,12 +672,15 @@ class TrackGuideRuntime final {
     dropped_ = 0;
     enabled_.store(ok && policy_.enabled && path_ != nullptr,
                    std::memory_order_release);
-    lock_.clear(std::memory_order_release);
     return ok;
   }
 
   [[nodiscard]] bool enabled() const noexcept {
     return enabled_.load(std::memory_order_acquire);
+  }
+
+  void SwitchOff() noexcept {
+    enabled_.store(false, std::memory_order_release);
   }
 
   // Our drivers race on the present course. Otherwise all of it is the game's.
@@ -1272,21 +1292,19 @@ class TrackGuideRuntime final {
   };
 
   bool LoadGrip(const std::string& text) {
-    while (lock_.test_and_set(std::memory_order_acquire)) _mm_pause();
+    const SpinHold hold(lock_);
     // Keeps the catalog and course references; replaces only what was learned.
     race_ai::core::CarGripBook book = grip_book_;
     const bool ok = book.FromJson(text);
     if (ok) grip_book_ = std::move(book);
-    lock_.clear(std::memory_order_release);
     return ok;
   }
 
   // Returns how many models the catalog knows, or -1 if the text is not one.
   int LoadCatalog(const std::string& text) {
-    while (lock_.test_and_set(std::memory_order_acquire)) _mm_pause();
+    const SpinHold hold(lock_);
     const bool ok = grip_book_.CatalogFromJson(text);
     const int size = ok ? static_cast<int>(grip_book_.catalog_size()) : -1;
-    lock_.clear(std::memory_order_release);
     return size;
   }
 
@@ -1298,22 +1316,20 @@ class TrackGuideRuntime final {
 
   // The median catalog grip of these models, or zero when none is known.
   double FieldGrip(const std::vector<std::uint32_t>& models) {
-    while (lock_.test_and_set(std::memory_order_acquire)) _mm_pause();
+    const SpinHold hold(lock_);
     const double grip = grip_book_.MedianCatalogGrip(models);
-    lock_.clear(std::memory_order_release);
     return grip;
   }
 
   // Copies the learned grip if it changed since `revision`.
   bool GripChanged(std::uint64_t* revision,
                    std::vector<race_ai::core::CarGripBook::Entry>* entries) {
-    while (lock_.test_and_set(std::memory_order_acquire)) _mm_pause();
+    const SpinHold hold(lock_);
     const bool changed = grip_book_.revision() != *revision;
     if (changed) {
       *revision = grip_book_.revision();
       *entries = grip_book_.entries();
     }
-    lock_.clear(std::memory_order_release);
     return changed;
   }
 
@@ -1388,7 +1404,7 @@ class TrackGuideRuntime final {
   [[nodiscard]] std::uint64_t mistakes() const noexcept { return mistakes_; }
 
  private:
-  void SetPathLocked(const race_ai::core::PlannedPath* path) noexcept {
+  void SetPathLocked(const race_ai::core::PlannedPath* path) {
     // Cars this far from every part of the course are somewhere else.
     constexpr double kMarginM = 300.0;
     path_ = path;
@@ -1700,6 +1716,9 @@ class ModeAControllerRuntime final {
 
   [[nodiscard]] bool enabled() const noexcept {
     return enabled_.load(std::memory_order_acquire);
+  }
+  void SwitchOff() noexcept {
+    enabled_.store(false, std::memory_order_release);
   }
 
   // Returns true while this car is the game's: still being launched by it, or
@@ -3140,7 +3159,7 @@ class SpeedHelp final {
   std::atomic<float> standard{0.0f};
   std::atomic<float> scale{1.0f};
 
-  void NewRace(double now_sec) noexcept {
+  void NewRace(double now_sec) {
     Lock lock(lock_);
     sides_.NewRace(now_sec);
   }
@@ -3278,7 +3297,7 @@ class GearWatch final {
   std::atomic<bool> holds_half{false};
   std::atomic<bool> record{false};
 
-  void NewRace(double now_sec) noexcept {
+  void NewRace(double now_sec) {
     Lock lock(lock_);
     sides_.NewRace(now_sec);
   }
@@ -4600,6 +4619,14 @@ class LogFile final {
     return handle_ != INVALID_HANDLE_VALUE;
   }
 
+  // Goes on with a file that was closed.
+  bool Continue(const wchar_t* path) {
+    handle_ = CreateFileW(path, FILE_APPEND_DATA,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                          OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    return handle_ != INVALID_HANDLE_VALUE;
+  }
+
   ~LogFile() {
     if (handle_ != INVALID_HANDLE_VALUE) {
       if (unflushed_ != 0) {
@@ -5091,7 +5118,7 @@ class BurstLogger final {
  public:
   explicit BurstLogger(LogFile* log) : log_(log) {}
 
-  void Poll(NativeTrace* trace) noexcept {
+  void Poll(NativeTrace* trace) {
     std::array<BurstCall, 512> calls{};
     for (;;) {
       const std::size_t count = trace->DrainCalls(calls.data(), calls.size());
@@ -5149,7 +5176,7 @@ class BurstLogger final {
     }
   }
 
-  void Finish(NativeTrace* trace) noexcept {
+  void Finish(NativeTrace* trace) {
     Poll(trace);
     if (log_ == nullptr) {
       return;
@@ -5178,7 +5205,7 @@ class BurstLogger final {
     bool written = false;
   };
 
-  void AddTrigger(const BurstTrigger& trigger) noexcept {
+  void AddTrigger(const BurstTrigger& trigger) {
     ++triggers_;
     constexpr std::uint64_t kTscHz = 3792000000ull;
     std::uint64_t before = 0;
@@ -5968,7 +5995,7 @@ TrackGuideConfigRead LoadRuntimeTrackGuideConfig(
   }
 }
 
-DWORD WINAPI WorkerMain(void*) {
+DWORD RunWorker() {
   Sleep(250);  // Let DllMain return before touching files or loader state.
   const std::wstring module_directory = ModuleDirectory();
   const std::wstring data_directory = module_directory + L"\\race_ai";
@@ -6434,15 +6461,9 @@ DWORD WINAPI WorkerMain(void*) {
   // The game's grip figure for each car model. Loaded before any course is
   // chosen, since choosing one sets its reference from the catalog.
   {
-    std::ifstream file(std::filesystem::path(data_directory) /
-                           L"car_catalog.json",
-                       std::ios::binary);
     std::string text;
-    if (file) {
-      std::ostringstream contents;
-      contents << file.rdbuf();
-      text = contents.str();
-    }
+    ReadBoundedFile(data_directory + L"\\car_catalog.json",
+                    4u * 1024u * 1024u, &text);
     const int models = text.empty() ? 0 : g_track_guide.LoadCatalog(text);
     char catalog_line[160];
     std::snprintf(catalog_line, sizeof(catalog_line),
@@ -6534,13 +6555,8 @@ DWORD WINAPI WorkerMain(void*) {
   ULONGLONG next_grip_save = 0;
   std::vector<race_ai::core::CarGripBook::Entry> grip_entries;
   {
-    std::ifstream file(grip_path, std::ios::binary);
     std::string text;
-    if (file) {
-      std::ostringstream contents;
-      contents << file.rdbuf();
-      text = contents.str();
-    }
+    ReadBoundedFile(grip_path.wstring(), 4u * 1024u * 1024u, &text);
     const bool loaded = !text.empty() && g_track_guide.LoadGrip(text);
     // Only changes from here on need saving.
     g_track_guide.GripChanged(&grip_revision, &grip_entries);
@@ -6599,6 +6615,7 @@ DWORD WINAPI WorkerMain(void*) {
   ULONGLONG next_overlay_attempt = 0;
   std::string last_overlay_error;
   bool overlay_script_running_logged = false;
+  bool overlay_lost_logged = false;
   bool overlay_open_last = false;
   while (!StopRequested(stop_path)) {
     race_ai::crash::StayFirst();
@@ -6791,6 +6808,10 @@ DWORD WINAPI WorkerMain(void*) {
       if (!overlay_script_running_logged && g_ingame_menu.ready()) {
         overlay_script_running_logged = true;
         log.Line("settings_screen_ready key=F12");
+      }
+      if (!overlay_lost_logged && g_ingame_menu.failed()) {
+        overlay_lost_logged = true;
+        log.Line("settings_screen_lost reason=exception");
       }
       const bool overlay_open = g_ingame_menu.open();
       if (overlay_open != overlay_open_last) {
@@ -7593,12 +7614,10 @@ DWORD WINAPI WorkerMain(void*) {
         }
         if (track_config.calm_half_test &&
             track_config.calm_game_drivers > 0.0) {
-          while (g_road_manners_lock.test_and_set(std::memory_order_acquire)) {
-            _mm_pause();
-          }
-          const std::vector<race_ai::core::MixedGrid::Seat> seats =
-              g_calm_grid.seats();
-          g_road_manners_lock.clear(std::memory_order_release);
+          const std::vector<race_ai::core::MixedGrid::Seat> seats = [] {
+            const SpinHold hold(g_road_manners_lock);
+            return g_calm_grid.seats();
+          }();
           std::uint64_t sides = seats.size();
           for (const auto& seat : seats) {
             sides = (sides ^ seat.vehicle ^ (seat.game ? 1u : 0u)) *
@@ -8287,6 +8306,69 @@ DWORD WINAPI WorkerMain(void*) {
   CloseHandle(g_worker);
   g_worker = nullptr;
   return restored ? 0 : 2;
+}
+
+// The worker thread cannot go on. The hooks stay in the game's code, and what
+// they read is global or never freed, so all there is to do is to have them
+// leave everything to the game, as with the drivers switched off, and to say
+// so. There may be no memory left: nothing here asks for any.
+void GiveUp(const char* reason) noexcept {
+  g_track_guide.SwitchOff();
+  g_mode_a_control.SwitchOff();
+  g_driver_skill.SwitchOff();
+  g_speed_help.on.store(false, std::memory_order_relaxed);
+  g_config_catchup_disabled.store(false, std::memory_order_release);
+  g_bypass_native_consumer.store(false, std::memory_order_release);
+  g_consumer_detour.SetBypassOriginal(false);
+  g_suppress_native_config.store(false, std::memory_order_release);
+  g_speed_demand_cap.store(0.0f, std::memory_order_release);
+  g_steer_bias_meters.store(0.0f, std::memory_order_release);
+  g_calm_game_drivers.store(0.0f, std::memory_order_relaxed);
+  g_game_driver_pace.store(1.0f, std::memory_order_relaxed);
+  g_race_active.store(false, std::memory_order_relaxed);
+  g_mode_a_capture.store(false, std::memory_order_release);
+  g_deep_diagnostics.store(false, std::memory_order_release);
+
+  // Beside the DLL, as ModuleDirectory has it.
+  static wchar_t path[32768 + 32];
+  const DWORD size = GetModuleFileNameW(g_module, path, 32768);
+  std::size_t end = size < 32768 ? size : 0;
+  while (end != 0 && path[end - 1] != L'\\' && path[end - 1] != L'/') --end;
+  std::wcscpy(path + end, L"race_ai\\probe.log");
+  LogFile log;
+  char line[256];
+  std::snprintf(line, sizeof(line),
+                "worker_failed reason=%s driving=game until=restart", reason);
+  if (log.Continue(path)) log.Line(line);
+
+  // With our jumps still in the game this DLL must not go away.
+  HMODULE kept = nullptr;
+  GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                         GET_MODULE_HANDLE_EX_FLAG_PIN,
+                     reinterpret_cast<const wchar_t*>(&g_module), &kept);
+  // Nobody would act on what is set there.
+  g_ingame_menu.Stop();
+  // Whoever was still giving a car speed has finished by now.
+  Sleep(100);
+  g_speed_help.TidyUp(true);
+  log.Line("worker_stopped hooks=idle");
+  CloseHandle(g_worker);
+  g_worker = nullptr;
+}
+
+// What gets out of a thread ends the game. Only C++ exceptions are caught here;
+// a crash goes on to the crash log.
+DWORD WINAPI WorkerMain(void*) {
+  try {
+    return RunWorker();
+  } catch (const std::filesystem::filesystem_error&) {
+    GiveUp("file system");  // Its own text names the player's folders.
+  } catch (const std::exception& error) {
+    GiveUp(error.what());
+  } catch (...) {
+    GiveUp("unknown");
+  }
+  return 3;
 }
 
 }  // namespace

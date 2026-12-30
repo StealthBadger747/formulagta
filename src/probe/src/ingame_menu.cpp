@@ -26,6 +26,31 @@ constexpr char kReadyText[] =
 constexpr std::uint64_t kAskAfterMs = 3000;
 constexpr std::uint64_t kNoAnswerMs = 1000;
 
+// The lock of what the screen shares with WorkerMain, let go of when a copy
+// made under it throws too: the other thread would wait for ever.
+class Reading {
+ public:
+  explicit Reading(SRWLOCK* lock) : lock_(lock) { AcquireSRWLockShared(lock_); }
+  ~Reading() { ReleaseSRWLockShared(lock_); }
+  Reading(const Reading&) = delete;
+  Reading& operator=(const Reading&) = delete;
+
+ private:
+  SRWLOCK* lock_;
+};
+class Writing {
+ public:
+  explicit Writing(SRWLOCK* lock) : lock_(lock) {
+    AcquireSRWLockExclusive(lock_);
+  }
+  ~Writing() { ReleaseSRWLockExclusive(lock_); }
+  Writing(const Writing&) = delete;
+  Writing& operator=(const Writing&) = delete;
+
+ private:
+  SRWLOCK* lock_;
+};
+
 bool Ours(HWND window) {
   DWORD process = 0;
   if (window != nullptr) GetWindowThreadProcessId(window, &process);
@@ -182,8 +207,32 @@ struct IngameMenuRuntime::Window {
   race_ai::menu::CrashScreen crash;
   race_ai::crash::Opener opener;
 
+  // On every way out of ThreadMain, so that nothing stays on top of the game
+  // and no key is kept from it.
+  ~Window() {
+    if (handle == nullptr) return;
+    Close();
+    keys.Finish(true);
+    DestroyWindow(handle);
+    // Only then the sound and the browser, which can take their time to end.
+  }
+
+  // Windows calls this, and no exception may get out into Windows.
   static LRESULT CALLBACK Proc(HWND window, UINT message, WPARAM wide,
                                LPARAM param) {
+    try {
+      return Handle(window, message, wide, param);
+    } catch (...) {
+      const auto* self = reinterpret_cast<const Window*>(
+          GetWindowLongPtrW(window, GWLP_USERDATA));
+      if (self != nullptr) {
+        self->owner->failed_.store(true, std::memory_order_release);
+      }
+      return 0;
+    }
+  }
+
+  static LRESULT Handle(HWND window, UINT message, WPARAM wide, LPARAM param) {
     auto* self = reinterpret_cast<Window*>(
         GetWindowLongPtrW(window, GWLP_USERDATA));
     if (message == WM_NCCREATE) {
@@ -315,16 +364,16 @@ struct IngameMenuRuntime::Window {
   }
 
   race_ai::crash::Facts CrashFacts() const {
-    AcquireSRWLockShared(&owner->state_lock_);
-    const std::string log = owner->crash_log_;
-    ReleaseSRWLockShared(&owner->state_lock_);
+    std::string log;
+    {
+      const Reading lock(&owner->state_lock_);
+      log = owner->crash_log_;
+    }
     return race_ai::crash::ReadLog(log);
   }
   std::filesystem::path CrashZip() const {
-    AcquireSRWLockShared(&owner->state_lock_);
-    std::filesystem::path zip = owner->crash_zip_;
-    ReleaseSRWLockShared(&owner->state_lock_);
-    return zip;
+    const Reading lock(&owner->state_lock_);
+    return owner->crash_zip_;
   }
 
   // The player's answer to the question after a crash.
@@ -404,10 +453,9 @@ struct IngameMenuRuntime::Window {
   void TellReport() {
     report_seen = owner->report_news_.load(std::memory_order_acquire);
     screen.recording = owner->report_wanted();
-    AcquireSRWLockShared(&owner->state_lock_);
+    const Reading lock(&owner->state_lock_);
     screen.status = owner->report_status_;
     screen.status_is_error = owner->report_failed_;
-    ReleaseSRWLockShared(&owner->state_lock_);
     dirty = true;
   }
 
@@ -511,75 +559,65 @@ IngameMenuRuntime::~IngameMenuRuntime() {
 }
 
 void IngameMenuRuntime::SetStoragePath(const std::wstring& path) {
-  AcquireSRWLockExclusive(&state_lock_);
+  const Writing lock(&state_lock_);
   storage_path_ = path;
-  ReleaseSRWLockExclusive(&state_lock_);
 }
 
 void IngameMenuRuntime::SetSnapshot(
     const race_ai::core::LiveMenuConfig& snapshot) {
-  AcquireSRWLockExclusive(&state_lock_);
+  const Writing lock(&state_lock_);
   snapshot_ = snapshot;
-  ReleaseSRWLockExclusive(&state_lock_);
 }
 
 void IngameMenuRuntime::SetDefaults(
     const race_ai::core::LiveMenuConfig& defaults) {
-  AcquireSRWLockExclusive(&state_lock_);
+  const Writing lock(&state_lock_);
   defaults_ = defaults;
-  ReleaseSRWLockExclusive(&state_lock_);
 }
 
 void IngameMenuRuntime::SetReportStatus(const std::string& status,
                                         bool failed) {
-  AcquireSRWLockExclusive(&state_lock_);
-  report_status_ = status.substr(0, 90);
-  report_failed_ = failed;
-  ReleaseSRWLockExclusive(&state_lock_);
+  {
+    const Writing lock(&state_lock_);
+    report_status_ = status.substr(0, 90);
+    report_failed_ = failed;
+  }
   report_news_.fetch_add(1, std::memory_order_acq_rel);
 }
 
 void IngameMenuRuntime::AskAboutCrash(const std::string& log,
                                       const std::filesystem::path& zip) {
-  AcquireSRWLockExclusive(&state_lock_);
-  crash_log_ = log;
-  crash_zip_ = zip;
-  ReleaseSRWLockExclusive(&state_lock_);
+  {
+    const Writing lock(&state_lock_);
+    crash_log_ = log;
+    crash_zip_ = zip;
+  }
   crash_waiting_.store(true, std::memory_order_release);
 }
 
 void IngameMenuRuntime::SetCourseStatus(const std::string& status) {
-  AcquireSRWLockExclusive(&state_lock_);
+  const Writing lock(&state_lock_);
   course_status_ = status.substr(0, 90);
-  ReleaseSRWLockExclusive(&state_lock_);
 }
 
 race_ai::core::LiveMenuConfig IngameMenuRuntime::Snapshot() const {
-  AcquireSRWLockShared(&state_lock_);
-  const race_ai::core::LiveMenuConfig result = snapshot_;
-  ReleaseSRWLockShared(&state_lock_);
-  return result;
+  const Reading lock(&state_lock_);
+  return snapshot_;
 }
 
 race_ai::core::LiveMenuConfig IngameMenuRuntime::Defaults() const {
-  AcquireSRWLockShared(&state_lock_);
-  const race_ai::core::LiveMenuConfig result = defaults_;
-  ReleaseSRWLockShared(&state_lock_);
-  return result;
+  const Reading lock(&state_lock_);
+  return defaults_;
 }
 
 std::string IngameMenuRuntime::CourseStatus() const {
-  AcquireSRWLockShared(&state_lock_);
-  std::string result = course_status_;
-  ReleaseSRWLockShared(&state_lock_);
-  return result;
+  const Reading lock(&state_lock_);
+  return course_status_;
 }
 
 std::wstring IngameMenuRuntime::StoragePath() const {
-  AcquireSRWLockShared(&state_lock_);
-  std::wstring result = storage_path_;
-  ReleaseSRWLockShared(&state_lock_);
-  return result;
+  const Reading lock(&state_lock_);
+  return storage_path_;
 }
 
 bool IngameMenuRuntime::Start(HMODULE module, std::string* error) {
@@ -649,7 +687,7 @@ void IngameMenuRuntime::ThreadMain() {
   ULONG_PTR gdi = 0;
   const Gdiplus::GdiplusStartupInput input;
   if (Gdiplus::GdiplusStartup(&gdi, &input, nullptr) != Gdiplus::Ok) return;
-  {
+  try {
     Window window;
     window.owner = this;
     if (window.Create(module_)) {
@@ -677,6 +715,7 @@ void IngameMenuRuntime::ThreadMain() {
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != FALSE) {
           DispatchMessageW(&message);
         }
+        if (failed()) break;
         const std::uint64_t now = GetTickCount64();
         const HWND front = GetForegroundWindow();
         const bool here = Ours(front);
@@ -744,13 +783,14 @@ void IngameMenuRuntime::ThreadMain() {
         }
         if (window.dirty) window.Show();
       }
-      ready_.store(false, std::memory_order_release);
-      window.Close();
-      window.sound.Stop();
-      window.keys.Finish(true);
-      DestroyWindow(window.handle);
     }
-    UnregisterClassW(kClassName, module_);
+  } catch (...) {
+    // What gets out of a thread ends the game. WorkerMain writes it down.
+    failed_.store(true, std::memory_order_release);
   }
+  ready_.store(false, std::memory_order_release);
+  // Nobody can switch the recording off any more, so it is packed now.
+  if (failed()) EndReport();
+  UnregisterClassW(kClassName, module_);
   Gdiplus::GdiplusShutdown(gdi);
 }

@@ -53,6 +53,10 @@ class IngameMenuRuntime final {
   [[nodiscard]] bool ready() const noexcept {
     return ready_.load(std::memory_order_acquire);
   }
+  // It ended because something went wrong. There is no screen until a restart.
+  [[nodiscard]] bool failed() const noexcept {
+    return failed_.load(std::memory_order_acquire);
+  }
   [[nodiscard]] bool started() const noexcept { return thread_.joinable(); }
   [[nodiscard]] bool open() const noexcept {
     return open_.load(std::memory_order_acquire);
@@ -85,6 +89,7 @@ class IngameMenuRuntime final {
   std::thread thread_;
   HANDLE stop_event_ = nullptr;
   std::atomic<bool> ready_{false};
+  std::atomic<bool> failed_{false};
   std::atomic<bool> open_{false};
   std::atomic<std::uint64_t> saves_{0};
   std::atomic<bool> report_wanted_{false};
