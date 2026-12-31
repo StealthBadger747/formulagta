@@ -74,4 +74,8 @@ and `reports/` live there. Put `verstappen.mp3`, `.m4a` or `.wav` beside
   PengVIn ends the watches. The mod then does not see checkpoints or the
   player's car. `probe.log` says `native_hook_failed`, or PengVIn's own log says
   that the watches ended.
+- The game itself can crash in its audio mixer, at
+  `game_scarlett_master.exe+0x4e5984b` (read of `0x40`). It is reported without
+  this mod and in other launchers too, so look for that address in PengVIn's
+  `crashes.log` before looking for the cause here.
 - The port still needs a race in PengVIn to confirm how it behaves there.

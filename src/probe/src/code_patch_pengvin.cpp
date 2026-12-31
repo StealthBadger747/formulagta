@@ -1,5 +1,6 @@
 #include "code_patch.hpp"
 #include "pengvin_host.hpp"
+#include "race_ai/probe/platform.hpp"
 
 #include <cstring>
 
@@ -9,7 +10,12 @@ namespace {
 // PengVIn takes the values of VirtualProtect.
 constexpr std::uint32_t kReadWrite = 0x04;
 constexpr std::uint32_t kExecuteRead = 0x20;
-constexpr std::uint32_t kTries = 50;
+// While the game starts, its threads can be busy for longer than one call tries.
+// Each hook is only installed once, so giving up early loses it for the whole
+// session. The game runs on between the calls.
+constexpr std::uint32_t kTries = 10;
+constexpr std::uint64_t kBusyMs = 3000;
+constexpr std::uint32_t kPauseMs = 20;
 
 const pengvin_code_api_t& Code() { return pengvin::Host()->code; }
 
@@ -47,7 +53,13 @@ bool Exchange(std::uint64_t site, const std::uint8_t* expected,
   patch.addr = site;
   patch.expected = expected;
   patch.bytes = replacement;
-  switch (Code().patch_paused(Code().ctx, &patch, 1, kTries)) {
+  const std::uint64_t give_up = platform::NowMs() + kBusyMs;
+  std::uint32_t result = Code().patch_paused(Code().ctx, &patch, 1, kTries);
+  while (result == PENGVIN_CODE_BUSY && platform::NowMs() < give_up) {
+    platform::SleepMs(kPauseMs);
+    result = Code().patch_paused(Code().ctx, &patch, 1, kTries);
+  }
+  switch (result) {
     case PENGVIN_CODE_OK:
       return true;
     case PENGVIN_CODE_MISMATCH:

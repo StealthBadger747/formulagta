@@ -28,6 +28,7 @@ constexpr std::uintptr_t kImage = 0x140000000u;
 constexpr std::uintptr_t kNear = 0x150000000u;
 std::uint8_t* g_image = nullptr;
 int g_frees = 0;
+int g_busy = 0;
 
 thread_local sigjmp_buf g_recovery;
 void OnFault(int) { siglongjmp(g_recovery, 1); }
@@ -85,6 +86,10 @@ void FillHost(pengvin_host_api_t* host) {
   };
   host->code.patch_paused = [](std::uintptr_t, const pengvin_code_patch_t* patch,
                                std::size_t, std::uint32_t) -> std::uint32_t {
+    if (g_busy > 0) {
+      --g_busy;
+      return PENGVIN_CODE_BUSY;
+    }
     void* at = reinterpret_cast<void*>(patch->addr);
     if (std::memcmp(at, patch->expected, patch->len) != 0) {
       return PENGVIN_CODE_MISMATCH;
@@ -133,6 +138,8 @@ void TestDetour() {
   CHECK(!detour.Install(g_image, other, 8, 8, &OnEntry, &error));
   CHECK(!detour.installed() && call(2, 3, 9) == 5 && g_hits == 0);
 
+  // As while the game starts.
+  g_busy = 3;
   CHECK(detour.Install(g_image, code, 8, 8, &OnEntry, &OnFloats, &error));
   CHECK(call(2, 3, 77) == 5);
   CHECK(g_hits == 1 && g_first == reinterpret_cast<void*>(2) && g_r8 == 77);
