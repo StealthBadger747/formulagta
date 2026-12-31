@@ -1,5 +1,8 @@
 #pragma once
 
+#include "jump_patch.hpp"
+#include "race_ai/probe/platform.hpp"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -39,8 +42,8 @@ class InlineDetour final {
   using Callback = void (*)(void* site, void* original_arg0,
                             void* original_arg1);
   using FloatingCallback = void (*)(void* site, void* original_arg0,
-                                    void* original_arg1,
-                                    const float* original_xmm,
+                                        void* original_arg1,
+                                        const float* original_xmm,
                                     const OriginalEntryState* original_state) noexcept;
 
   InlineDetour() = default;
@@ -58,7 +61,7 @@ class InlineDetour final {
   bool Restore(std::string* error);
 
   bool installed() const noexcept {
-    return installed_.load(std::memory_order_acquire);
+    return patch_.installed();
   }
   std::uint32_t in_flight() const noexcept {
     return in_flight_.load(std::memory_order_acquire);
@@ -71,21 +74,19 @@ class InlineDetour final {
   }
 
  private:
-  static bool __cdecl Gateway(void* self, void* original_arg0,
-                             void* original_arg1,
-                             const void* capture_base) noexcept;
+  static constexpr std::size_t kLongestPrologue = 32;
+
+  static bool RACE_AI_WIN64_ABI Gateway(void* self, void* original_arg0,
+                                        void* original_arg1,
+                                        const void* capture_base) noexcept;
 
   void* site_ = nullptr;
-  void* gateway_ = nullptr;
   Callback callback_ = nullptr;
   FloatingCallback floating_callback_ = nullptr;
-  std::uint8_t expected_[32] = {};
-  std::size_t expected_size_ = 0;
-  std::size_t patch_size_ = 0;
   std::atomic<bool> active_{false};
-  std::atomic<bool> installed_{false};
   std::atomic<std::uint32_t> in_flight_{0};
   std::atomic<bool> bypass_original_{false};
+  JumpPatch patch_;
 };
 
 }  // namespace race_ai::probe

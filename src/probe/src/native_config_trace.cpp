@@ -1,7 +1,6 @@
 #include "race_ai/probe/native_config_trace.hpp"
 
-#include <windows.h>
-#include <intrin.h>
+#include "race_ai/probe/platform.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -12,12 +11,6 @@ namespace {
 
 thread_local std::uint32_t tls_source_script = 0;
 thread_local std::uint32_t tls_source_thread = 0;
-
-std::uint32_t ReadU32(const void* address) noexcept {
-  std::uint32_t value = 0;
-  std::memcpy(&value, address, sizeof(value));
-  return value;
-}
 
 void HashBytes(std::uint64_t* hash, const void* bytes, std::size_t size) noexcept {
   const auto* input = static_cast<const std::uint8_t*>(bytes);
@@ -55,17 +48,20 @@ void ConfigTrace::ObserveWriter(void* target, void* config,
   }
   std::uint8_t bytes[0x60];
   bool suppressed = false;
-  __try {
-    std::memcpy(bytes, config, sizeof(bytes));
-    if (suppress) {
-      // The hooked setter copies this caller-owned buffer immediately after
-      // the observer returns. Keep the original in the trace, then make that
-      // copy contain zeros. No engine table is written by the observer.
-      std::memset(config, 0, sizeof(bytes));
-      suppressed = true;
-    }
-  } __except (EXCEPTION_EXECUTE_HANDLER) {
+  if (!platform::CopyGuarded(reinterpret_cast<std::uint64_t>(config), bytes,
+                             sizeof(bytes))) {
     return;
+  }
+  if (suppress) {
+    // The hooked setter copies this caller-owned buffer immediately after
+    // the observer returns. Keep the original in the trace, then make that
+    // copy contain zeros. No engine table is written by the observer.
+    std::uint8_t zeros[sizeof(bytes)] = {};
+    if (!platform::WriteGuarded(reinterpret_cast<std::uint64_t>(config), zeros,
+                                sizeof(zeros))) {
+      return;
+    }
+    suppressed = true;
   }
   if (!records_) {
     writers_.fetch_add(1, std::memory_order_relaxed);
@@ -81,7 +77,7 @@ void ConfigTrace::ObserveWriter(void* target, void* config,
   event.config_pointer = reinterpret_cast<std::uint64_t>(config);
   event.source_script = tls_source_script;
   event.source_thread = tls_source_thread;
-  event.os_thread = GetCurrentThreadId();
+  event.os_thread = platform::CurrentThreadId();
   event.kind = static_cast<std::uint16_t>(ConfigTraceKind::kWriter);
   event.reserved = suppressed ? kWriterSuppressed : 0;
   std::memcpy(event.config, bytes, sizeof(event.config));
@@ -98,22 +94,24 @@ bool ConfigTrace::SnapshotTable(std::uint64_t* hash,
   if (base_ == 0 || hash == nullptr || count == nullptr) {
     return false;
   }
-  __try {
-    const std::uint32_t live = ReadU32(
-        reinterpret_cast<const void*>(base_ + kTableCountRva));
-    *count = std::min<std::uint32_t>(live, 1024);
-    std::uint64_t result = 1469598103934665603ull;
-    const auto* table = reinterpret_cast<const std::uint8_t*>(
-        base_ + kTableRva);
-    for (std::uint32_t i = 0; i < *count; ++i) {
-      const std::uint8_t* record = table + i * kRecordStride;
-      HashBytes(&result, record + kRecordConfigOffset, 0x60);
-    }
-    *hash = result;
-    return true;
-  } __except (EXCEPTION_EXECUTE_HANDLER) {
+  std::uint32_t live = 0;
+  if (!platform::CopyGuarded(base_ + kTableCountRva, &live, sizeof(live))) {
     return false;
   }
+  *count = std::min<std::uint32_t>(live, 1024);
+  std::uint64_t result = 1469598103934665603ull;
+  for (std::uint32_t i = 0; i < *count; ++i) {
+    std::uint8_t record[0x60];
+    const std::uint64_t address =
+        base_ + kTableRva + static_cast<std::uint64_t>(i) * kRecordStride +
+        kRecordConfigOffset;
+    if (!platform::CopyGuarded(address, record, sizeof(record))) {
+      return false;
+    }
+    HashBytes(&result, record, sizeof(record));
+  }
+  *hash = result;
+  return true;
 }
 
 void ConfigTrace::ObserveConsumer(bool bypassed) noexcept {
@@ -146,7 +144,7 @@ void ConfigTrace::ObserveConsumer(bool bypassed) noexcept {
   event.table_hash = hash;
   event.table_count = count;
   event.consumer_calls = call;
-  event.os_thread = GetCurrentThreadId();
+  event.os_thread = platform::CurrentThreadId();
   event.kind = static_cast<std::uint16_t>(ConfigTraceKind::kConsumer);
   event.reserved = bypassed ? kConsumerBypassed : 0;
   Publish(event);

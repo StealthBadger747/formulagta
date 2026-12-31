@@ -1,5 +1,8 @@
 #pragma once
 
+#include "jump_patch.hpp"
+#include "race_ai/probe/platform.hpp"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -25,24 +28,21 @@ class InterpreterTap final {
   bool Restore(std::string* error);
 
   bool installed() const noexcept {
-    return installed_.load(std::memory_order_acquire);
+    return patch_.installed();
   }
   std::uint32_t in_flight() const noexcept {
     return in_flight_.load(std::memory_order_acquire);
   }
 
  private:
-  static void __cdecl Dispatch(void* call_context, void* handler) noexcept;
+  static void RACE_AI_WIN64_ABI Dispatch(void* call_context,
+                                         void* handler) noexcept;
 
   inline static std::atomic<InterpreterTap*> current_{nullptr};
-  std::uint8_t* site_ = nullptr;
-  void* gateway_ = nullptr;
   Callback callback_ = nullptr;
-  std::uint8_t expected_[32] = {};
-  std::size_t expected_size_ = 0;
   std::atomic<bool> active_{false};
-  std::atomic<bool> installed_{false};
   std::atomic<std::uint32_t> in_flight_{0};
+  JumpPatch patch_;
 };
 
 }  // namespace race_ai::probe

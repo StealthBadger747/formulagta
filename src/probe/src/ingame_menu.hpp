@@ -1,26 +1,30 @@
 #pragma once
 
 #include "race_ai/core/live_menu.hpp"
-
-#include <windows.h>
+#include "race_ai/probe/platform.hpp"
 
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <mutex>
 #include <string>
-#include <thread>
 
-// The F12 settings screen: a small window of our own above the game's, so it
-// needs no other mod and touches neither the game nor its graphics. It owns
-// only the screen, its keys and saving; applying the settings remains in
-// WorkerMain so there is one configuration authority.
+// The F12 settings screen. It owns only the screen, its keys and saving;
+// applying the settings remains in the worker so there is one configuration
+// authority. What the screen does is in ingame_menu.cpp, the same everywhere.
+// How it gets onto the display is the Ui: a small window of our own above the
+// game's on Windows, the host's overlay with PengVIn.
 class IngameMenuRuntime final {
  public:
-  IngameMenuRuntime() = default;
+  struct Ui;
+
+  IngameMenuRuntime();
   ~IngameMenuRuntime();
   IngameMenuRuntime(const IngameMenuRuntime&) = delete;
   IngameMenuRuntime& operator=(const IngameMenuRuntime&) = delete;
 
-  void SetStoragePath(const std::wstring& path);
+  void SetStoragePath(const std::filesystem::path& path);
   void SetSnapshot(const race_ai::core::LiveMenuConfig& snapshot);
   void SetDefaults(const race_ai::core::LiveMenuConfig& defaults);
   // Which course is being raced and who is driving it.
@@ -35,46 +39,54 @@ class IngameMenuRuntime final {
   // How it stands with that, for the line at the bottom.
   void SetReportStatus(const std::string& status, bool failed);
 
-  // Starts and stops the screen's thread. Not from DllMain.
-  bool Start(HMODULE module, std::string* error);
+  // Starts and stops the Ui. Not from DllMain.
+  bool Start(race_ai::probe::platform::ModuleHandle module, std::string* error);
   void Stop();
 
-  // Its thread is up and listens for the key.
+  // The Ui is up and listens for the key.
   [[nodiscard]] bool ready() const noexcept {
     return ready_.load(std::memory_order_acquire);
   }
-  [[nodiscard]] bool started() const noexcept { return thread_.joinable(); }
+  [[nodiscard]] bool started() const noexcept {
+    return started_.load(std::memory_order_acquire);
+  }
   [[nodiscard]] bool open() const noexcept {
     return open_.load(std::memory_order_acquire);
   }
   [[nodiscard]] std::uint64_t saves() const noexcept {
     return saves_.load(std::memory_order_acquire);
   }
+  // For the host's callbacks, which know what it is.
+  [[nodiscard]] Ui& ui() noexcept { return *ui_; }
 
  private:
-  struct Window;
+  class Controller;  // menu_controller.hpp
 
-  void ThreadMain();
+  struct ReportStatus {
+    std::string text;
+    bool failed = false;
+  };
+
   bool SaveState(const race_ai::core::LiveMenuConfig& state);
   race_ai::core::LiveMenuConfig Snapshot() const;
   race_ai::core::LiveMenuConfig Defaults() const;
   std::string CourseStatus() const;
-  std::wstring StoragePath() const;
+  std::filesystem::path StoragePath() const;
+  ReportStatus Report() const;
 
-  mutable SRWLOCK state_lock_{};
+  mutable std::mutex state_lock_;
   race_ai::core::LiveMenuConfig snapshot_{};
   race_ai::core::LiveMenuConfig defaults_{};
   std::string course_status_;
-  std::wstring storage_path_;
-  std::string report_status_;
-  bool report_failed_ = false;
+  std::filesystem::path storage_path_;
+  ReportStatus report_;
 
-  HMODULE module_ = nullptr;
-  std::thread thread_;
-  HANDLE stop_event_ = nullptr;
   std::atomic<bool> ready_{false};
+  std::atomic<bool> started_{false};
   std::atomic<bool> open_{false};
   std::atomic<std::uint64_t> saves_{0};
   std::atomic<bool> report_wanted_{false};
   std::atomic<std::uint64_t> report_news_{0};
+
+  std::unique_ptr<Ui> ui_;
 };

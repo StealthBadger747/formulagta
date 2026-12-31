@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Also for Linux, as a native mod for PengVIn. Not raced there yet; see docs/PENGVIN.md.
+
 ## 1.0.0-rc.1
 
 The first public version, a release candidate for 1.0.

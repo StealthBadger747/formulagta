@@ -1,0 +1,7 @@
+name = "Formula GTA"
+version = "{version}"
+author = "pancakeofwallst"
+description = "Make GTA VI road races fair: honest AI drivers, no rubber banding, learned courses."
+library = "race_ai.so"
+abi = "1.6"
+enabled = false

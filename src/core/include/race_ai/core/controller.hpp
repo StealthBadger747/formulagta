@@ -142,7 +142,7 @@ class Controller {
   [[nodiscard]] ControllerTarget TargetFor(
       const VehicleControlInput& vehicle, const PlannedPath& path,
       std::optional<double> s = std::nullopt) const;
-  [[nodiscard]] GuidedTarget GuidedTarget(
+  [[nodiscard]] ::race_ai::core::GuidedTarget GuidedTarget(
       const VehicleControlInput& vehicle, const PlannedPath& path,
       std::optional<double> s = std::nullopt,
       double speed_cap = std::numeric_limits<double>::infinity()) const;

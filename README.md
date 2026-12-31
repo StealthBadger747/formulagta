@@ -80,6 +80,11 @@ If it says "This file already exists", you already have the mod. To update, copy
 
 **To remove it,** delete `race_ai.dll` and the folder `race_ai`. The mod never touches your save.
 
+**Linux with PengVIn:** the source also builds a native `race_ai.so` for PengVIn's mod ABI v1 (game build
+1.0.2.1 only). See [docs/PENGVIN.md](docs/PENGVIN.md) for building, packaging and the data folder; the
+release zip named `FormulaGTA-<version>-pengvin.zip` contains a `race_ai/` package folder to copy into
+PengVIn's mods folder and enable in the Launcher's Mods tab.
+
 ### Launchers
 
 The same files work in all of these, in limited testing so far. You can paste a path that starts with `%LOCALAPPDATA%` into the Explorer's address bar.
